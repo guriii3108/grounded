@@ -72,25 +72,42 @@ export function Topbar() {
         ))}
       </nav>
 
-      {/* ⌘K search trigger */}
-      <div className="flex-1 max-w-xs hidden md:flex items-center justify-center">
+      {/* Modern Command Bar Trigger (Desktop) */}
+      <div className="flex-1 max-w-md hidden md:flex items-center justify-center">
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          className="w-full h-9 flex items-center justify-between px-3.5 rounded-full border border-hair bg-card hover:border-hair-strong text-xs text-mute transition-colors cursor-pointer"
+          aria-label="Open command palette (⌘K)"
+          className="group w-full h-9 flex items-center justify-between gap-3 pl-3.5 pr-1.5 rounded-full border border-hair bg-sunk/65 hover:bg-card hover:border-hair-strong hover:shadow-soft text-xs transition-all cursor-pointer"
         >
-          <span className="flex items-center gap-2">
-            <Search className="w-3.5 h-3.5 text-faint" />
-            <span>Search workspace…</span>
+          <span className="flex items-center gap-2.5 min-w-0">
+            <Search className="w-3.5 h-3.5 text-faint group-hover:text-ink transition-colors shrink-0" />
+            <span className="text-mute group-hover:text-ink truncate transition-colors">
+              Jump to collections, docs, evals…
+            </span>
           </span>
-          <kbd className="px-1.5 py-0.5 rounded-full border border-hair bg-sunk font-mono-numbers text-[10px] text-mute">
-            ⌘K
-          </kbd>
+          <span className="flex items-center gap-0.5 shrink-0">
+            <kbd className="grid h-6 min-w-[22px] place-items-center px-1.5 rounded-full border border-hair bg-card font-mono-numbers text-[10px] text-mute group-hover:text-ink group-hover:border-hair-strong transition-colors">
+              ⌘
+            </kbd>
+            <kbd className="grid h-6 min-w-[22px] place-items-center px-1.5 rounded-full border border-hair bg-card font-mono-numbers text-[10px] text-mute group-hover:text-ink group-hover:border-hair-strong transition-colors">
+              K
+            </kbd>
+          </span>
         </button>
       </div>
 
-      {/* Right: job indicator + theme toggle */}
+      {/* Right: mobile search + job indicator + theme toggle */}
       <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => setCommandPaletteOpen(true)}
+          aria-label="Open command palette"
+          className="grid md:hidden size-9 place-items-center rounded-full border border-hair bg-card hover:bg-sunk text-mute hover:text-ink transition-colors cursor-pointer"
+        >
+          <Search className="w-4 h-4" />
+        </button>
+
         <JobIndicator />
 
         <button
