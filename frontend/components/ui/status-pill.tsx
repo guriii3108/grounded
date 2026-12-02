@@ -35,45 +35,49 @@ export function StatusPill({
 
   const config: Record<
     StatusVariant,
-    { text: string; dot: string; spin?: boolean }
+    { text: string; dot: string; spin?: boolean; tone?: string }
   > = {
     queued: {
       text: label || "Queued",
-      dot: "bg-[var(--subtle)]",
+      dot: "bg-faint",
     },
     processing: {
       text: label || (progressPercent !== undefined ? `Processing ${progressPercent}%` : "Processing"),
-      dot: "bg-[var(--accent)] animate-pulse",
+      dot: "bg-[var(--warning)] animate-pulse",
       spin: true,
+      tone: "text-ink",
     },
     running: {
       text: label || (progressPercent !== undefined ? `Running ${progressPercent}%` : "Running"),
-      dot: "bg-[var(--accent)] animate-pulse",
+      dot: "bg-[var(--warning)] animate-pulse",
       spin: true,
+      tone: "text-ink",
     },
     ready: {
       text: label || "Ready",
-      dot: "bg-[var(--positive)]",
+      dot: "bg-pos",
     },
     completed: {
       text: label || "Completed",
-      dot: "bg-[var(--positive)]",
+      dot: "bg-pos",
     },
     failed: {
       text: label || "Failed",
-      dot: "bg-[var(--negative)]",
+      dot: "bg-neg",
+      tone: "text-neg",
     },
     cancelled: {
       text: label || "Cancelled",
-      dot: "bg-[var(--subtle)]",
+      dot: "bg-faint",
     },
     connected: {
       text: label || "Connected",
-      dot: "bg-[var(--positive)]",
+      dot: "bg-pos",
     },
     error: {
       text: label || "Error",
-      dot: "bg-[var(--negative)]",
+      dot: "bg-neg",
+      tone: "text-neg",
     },
     untested: {
       text: label || "Untested",
@@ -83,25 +87,50 @@ export function StatusPill({
 
   const c = config[status] ?? {
     text: status,
-    dot: "bg-[var(--subtle)]",
+    dot: "bg-faint",
   };
+
+  const content = (
+    <>
+      {c.spin ? (
+        <Loader2 className="w-3 h-3 animate-spin shrink-0 text-ink" />
+      ) : (
+        <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", c.dot)} />
+      )}
+      <span>{c.text}</span>
+      {isClickable && (
+        <span className="text-[11px] underline decoration-neg/50 underline-offset-2 ml-0.5">
+          Inspect
+        </span>
+      )}
+    </>
+  );
+
+  if (isClickable) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={cn(
+          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono-numbers border border-neg/25 bg-[var(--negative-subtle)] hover:border-neg/50 transition-colors cursor-pointer",
+          c.tone ?? "text-mute",
+          className
+        )}
+      >
+        {content}
+      </button>
+    );
+  }
 
   return (
     <span
-      onClick={onClick}
-      role={isClickable ? "button" : undefined}
-      tabIndex={isClickable ? 0 : undefined}
       className={cn(
-        "inline-flex items-center gap-1.5 text-xs text-[var(--muted)] tabular-nums transition-colors",
-        isClickable && "cursor-pointer hover:text-[var(--ink)]",
+        "inline-flex items-center gap-1.5 text-xs font-mono-numbers transition-colors",
+        c.tone ?? "text-mute",
         className
       )}
     >
-      <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", c.dot)} />
-      {c.spin && (
-        <Loader2 className="w-3 h-3 animate-spin shrink-0 text-[var(--accent)]" />
-      )}
-      <span>{c.text}</span>
+      {content}
     </span>
   );
 }

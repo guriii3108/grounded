@@ -1,20 +1,23 @@
 "use client";
 
-import React, { useState, Suspense } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { motion, useReducedMotion } from "framer-motion";
 import { useApp } from "../../../lib/store/app-context";
 import { StatusPill } from "../../../components/ui/status-pill";
+import { Mascot } from "../../../components/ui/mascot";
 import { formatRelativeTime } from "../../../lib/format";
 import {
-  FileText,
-  UploadCloud,
-  Database,
-  MessageSquare,
   AlertTriangle,
-  RotateCcw,
-  X,
+  ArrowLeft,
+  Database,
+  FileText,
   Info,
+  MessageSquare,
+  RotateCcw,
   Settings as SettingsIcon,
+  UploadCloud,
+  X,
 } from "lucide-react";
 import { cn } from "../../../lib/utils";
 import { DocumentItem } from "../../../lib/types";
@@ -22,6 +25,7 @@ import { DocumentItem } from "../../../lib/types";
 function CollectionDetailContent() {
   const params = useParams();
   const router = useRouter();
+  const reduceMotion = useReducedMotion();
   const { collections, addDocument, retryDocument, deleteCollection } = useApp();
 
   const collectionId = params.id as string;
@@ -32,17 +36,53 @@ function CollectionDetailContent() {
   const [selectedFailedDoc, setSelectedFailedDoc] = useState<DocumentItem | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
 
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = deleteDialogRef.current;
+    if (!dialog) return;
+    if (deleteConfirmOpen && !dialog.open) dialog.showModal();
+    else if (!deleteConfirmOpen && dialog.open) dialog.close();
+  }, [deleteConfirmOpen]);
+
+  useEffect(() => {
+    const dialog = deleteDialogRef.current;
+    if (!dialog) return;
+    const onClose = () => setDeleteConfirmOpen(false);
+    dialog.addEventListener("close", onClose);
+    return () => dialog.removeEventListener("close", onClose);
+  }, []);
+
+  const docStats = useMemo(() => {
+    if (!collection) return { ready: 0, processing: 0, failed: 0 };
+    let ready = 0;
+    let processing = 0;
+    let failed = 0;
+    for (const d of collection.documents) {
+      if (d.status === "ready") ready += 1;
+      else if (d.status === "processing" || d.status === "queued") processing += 1;
+      else if (d.status === "failed") failed += 1;
+    }
+    return { ready, processing, failed };
+  }, [collection]);
+
   if (!collection) {
     return (
-      <div className="pt-16 pb-24 px-6 max-w-4xl mx-auto text-center space-y-4">
-        <h2 className="text-xl font-bold text-[var(--ink)]">Collection not found</h2>
-        <p className="text-xs text-[var(--muted)]">The requested collection does not exist or was removed.</p>
+      <div className="pt-20 pb-24 px-6 max-w-lg mx-auto text-center flex flex-col items-center">
+        <Mascot name="mochi" pose="confused" size={88} className="mb-4" />
+        <h1 className="font-serif-display text-3xl text-ink tracking-[-0.02em]">
+          Collection not found
+        </h1>
+        <p className="text-sm text-mute mt-2">
+          The requested collection does not exist or was removed from this workspace.
+        </p>
         <button
           type="button"
           onClick={() => router.push("/collections")}
-          className="px-4 py-2 rounded-lg bg-[var(--surface-2)] border border-[var(--line)] text-xs text-[var(--ink)] cursor-pointer"
+          className="mt-6 inline-flex h-10 items-center gap-2 px-5 rounded-full border border-hair-strong bg-card hover:bg-sunk text-xs font-medium text-ink transition-colors cursor-pointer"
         >
-          Back to collections
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Back to collections</span>
         </button>
       </div>
     );
@@ -68,88 +108,143 @@ function CollectionDetailContent() {
 
   const handleDeleteCollection = () => {
     deleteCollection(collection.id);
+    setDeleteConfirmOpen(false);
     router.push("/collections");
   };
 
-  return (
-    <div className="pt-8 pb-16 px-6 sm:px-10 max-w-7xl mx-auto space-y-6">
-      {/* Detail Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--line)]">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--ink)]">
-              {collection.name}
-            </h1>
-            <span className="px-2 py-0.5 rounded text-[11px] font-mono-numbers bg-[var(--surface-2)] text-[var(--muted)] border border-[var(--line)]">
-              {collection.id}
-            </span>
-          </div>
-          <p className="text-xs text-[var(--muted)] mt-1 max-w-2xl leading-relaxed">
-            {collection.description}
-          </p>
-        </div>
+  const tabs: { id: "documents" | "indexes" | "settings"; label: string; count?: number; icon: typeof FileText }[] = [
+    { id: "documents", label: "Documents", count: collection.documents.length, icon: FileText },
+    { id: "indexes", label: "Indexes", count: collection.indexes.length, icon: Database },
+    { id: "settings", label: "Settings", icon: SettingsIcon },
+  ];
 
-        {/* Action button to Grounded Chat */}
-        <div className="flex items-center gap-3 shrink-0">
+  return (
+    <div className="pt-8 pb-20 px-5 sm:px-10 max-w-6xl mx-auto space-y-8">
+      {/* ── Editorial Header ─────────────────────────────────────── */}
+      <motion.header
+        initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.18, ease: "easeOut" }}
+        className="space-y-4 pb-6 border-b border-hair"
+      >
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={() => router.push(`/collections/${collection.id}/chat`)}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-xs transition-all cursor-pointer"
+            onClick={() => router.push("/collections")}
+            className="inline-flex items-center gap-1.5 text-xs text-mute hover:text-ink transition-colors cursor-pointer"
           >
-            <MessageSquare className="w-4 h-4" />
-            <span>Open Grounded Chat</span>
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Collections</span>
           </button>
+          <span className="text-faint">/</span>
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono-numbers bg-sunk text-mute border border-hair">
+            {collection.id}
+          </span>
         </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-5">
+          <div>
+            <h1 className="font-serif-display text-4xl sm:text-5xl font-normal tracking-[-0.025em] text-ink leading-[1.02]">
+              {collection.name}
+            </h1>
+            <p className="text-sm text-mute mt-3 max-w-2xl leading-relaxed">
+              {collection.description}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => router.push(`/collections/${collection.id}/chat`)}
+              className="inline-flex h-10 items-center gap-2 px-5 rounded-full bg-ink text-paper text-xs font-medium transition-opacity hover:opacity-90 cursor-pointer"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Open Grounded Chat</span>
+            </button>
+          </div>
+        </div>
+      </motion.header>
+
+      {/* ── Single-Surface Corpus Summary Strip ─────────────────── */}
+      <section
+        aria-label="Collection summary"
+        className="rounded-[22px] border border-hair bg-card shadow-soft overflow-hidden"
+      >
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-hair">
+          <div className="px-6 py-4 border-r lg:border-r-0 border-hair">
+            <p className="text-xs text-mute">Documents</p>
+            <p className="mt-1 text-2xl text-ink font-mono-numbers">{collection.documentsCount}</p>
+            <p className="mt-1 text-[11px] text-faint">
+              {docStats.ready} ready
+              {docStats.processing > 0 ? ` · ${docStats.processing} indexing` : ""}
+              {docStats.failed > 0 ? ` · ${docStats.failed} failed` : ""}
+            </p>
+          </div>
+          <div className="px-6 py-4">
+            <p className="text-xs text-mute">Indexed chunks</p>
+            <p className="mt-1 text-2xl text-ink font-mono-numbers">
+              {collection.chunksCount.toLocaleString()}
+            </p>
+            <p className="mt-1 text-[11px] text-faint">
+              Across {collection.indexes.length} immutable {collection.indexes.length === 1 ? "index" : "indexes"}
+            </p>
+          </div>
+          <div className="px-6 py-4 border-r lg:border-r-0 border-hair">
+            <p className="text-xs text-mute">Active embedding</p>
+            <p className="mt-1.5 text-xs text-ink font-mono-numbers truncate">
+              {collection.activeEmbeddingModel}
+            </p>
+            <p className="mt-1.5 text-[11px] text-faint">Bound vector space</p>
+          </div>
+          <div className="px-6 py-4">
+            <p className="text-xs text-mute">Last indexed</p>
+            <p className="mt-1 text-lg text-ink font-mono-numbers">
+              {formatRelativeTime(collection.lastIndexedAt)}
+            </p>
+            <p className="mt-1 text-[11px] text-faint">Hybrid pgvector + FTS</p>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Editorial Pill Tabs ─────────────────────────────────── */}
+      <div className="flex items-center gap-2 border-b border-hair pb-3" role="tablist" aria-label="Collection sections">
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setActiveTab(tab.id)}
+              className={cn(
+                "inline-flex h-9 items-center gap-2 px-4 rounded-full text-xs transition-colors cursor-pointer border",
+                isActive
+                  ? "bg-ink text-paper border-ink font-medium"
+                  : "bg-card text-mute border-hair hover:border-hair-strong hover:text-ink"
+              )}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{tab.label}</span>
+              {tab.count !== undefined && (
+                <span
+                  className={cn(
+                    "font-mono-numbers text-[11px]",
+                    isActive ? "text-paper/75" : "text-faint"
+                  )}
+                >
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-[var(--line)] text-xs">
-        <button
-          type="button"
-          onClick={() => setActiveTab("documents")}
-          className={cn(
-            "flex items-center gap-2 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer",
-            activeTab === "documents"
-              ? "border-[var(--accent-bright)] text-[var(--ink)]"
-              : "border-transparent text-[var(--muted)] hover:text-[var(--ink)]"
-          )}
-        >
-          <FileText className="w-3.5 h-3.5" />
-          <span>Documents ({collection.documents.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("indexes")}
-          className={cn(
-            "flex items-center gap-2 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer",
-            activeTab === "indexes"
-              ? "border-[var(--accent-bright)] text-[var(--ink)]"
-              : "border-transparent text-[var(--muted)] hover:text-[var(--ink)]"
-          )}
-        >
-          <Database className="w-3.5 h-3.5" />
-          <span>Indexes ({collection.indexes.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("settings")}
-          className={cn(
-            "flex items-center gap-2 px-3 py-2 border-b-2 font-medium transition-colors cursor-pointer",
-            activeTab === "settings"
-              ? "border-[var(--accent-bright)] text-[var(--ink)]"
-              : "border-transparent text-[var(--muted)] hover:text-[var(--ink)]"
-          )}
-        >
-          <SettingsIcon className="w-3.5 h-3.5" />
-          <span>Settings</span>
-        </button>
-      </div>
-
-      {/* Tab: Documents */}
+      {/* ── Tab: Documents ──────────────────────────────────────── */}
       {activeTab === "documents" && (
-        <div className="space-y-5">
+        <div className="space-y-6">
           {/* Upload Dropzone */}
           <div
             onDragOver={(e) => {
@@ -159,10 +254,10 @@ function CollectionDetailContent() {
             onDragLeave={() => setIsDragging(false)}
             onDrop={handleDrop}
             className={cn(
-              "relative flex flex-col items-center justify-center p-7 rounded-lg border border-dashed transition-all",
+              "relative flex flex-col items-center justify-center p-8 rounded-[22px] border border-dashed transition-all",
               isDragging
-                ? "border-[var(--accent)] bg-[var(--accent-subtle)]"
-                : "border-[var(--line-strong)] bg-[var(--surface-2)]/40 hover:bg-[var(--surface-2)]/70"
+                ? "border-ink bg-sunk"
+                : "border-hair-strong bg-sunk/35 hover:bg-sunk/65"
             )}
           >
             <input
@@ -170,62 +265,84 @@ function CollectionDetailContent() {
               multiple
               accept=".pdf,.docx,.md,.txt"
               onChange={handleFileUpload}
+              aria-label="Upload documents to collection"
               className="absolute inset-0 opacity-0 cursor-pointer"
             />
-            <UploadCloud className="w-7 h-7 text-[var(--accent-bright)] mb-2" />
-            <div className="text-xs font-medium text-[var(--ink)]">
-              Drop documents here to ingest, or <span className="text-[var(--accent-bright)] underline">browse files</span>
+            <div className="grid size-11 place-items-center rounded-full border border-hair bg-card shadow-soft mb-3 text-ink">
+              <UploadCloud className="w-5 h-5" />
             </div>
-            <p className="text-[11px] text-[var(--muted)] mt-0.5 text-center max-w-md">
-              Supports PDF, DOCX, Markdown, and Plain Text. Chunking and embeddings run asynchronously.
+            <p className="text-sm font-medium text-ink text-center">
+              Drop files here to ingest, or <span className="underline underline-offset-4">browse files</span>
             </p>
+            <p className="text-xs text-mute mt-1.5 text-center max-w-md">
+              Chunking and embedding run asynchronously in the background worker.
+            </p>
+            <div className="flex items-center gap-1.5 mt-4 font-mono-numbers text-[10px] text-faint">
+              {["PDF", "DOCX", "MD", "TXT"].map((ext) => (
+                <span key={ext} className="px-2 py-0.5 rounded-full border border-hair bg-card">
+                  {ext}
+                </span>
+              ))}
+            </div>
           </div>
 
           {/* Documents Table */}
-          <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] overflow-hidden shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[var(--surface-2)]/70 border-b border-[var(--line)] text-[11px] text-[var(--muted)] font-semibold uppercase tracking-wider">
-                  <tr className="h-9">
-                    <th className="py-2 px-4 font-semibold">Document</th>
-                    <th className="py-2 px-4 font-semibold">Type</th>
-                    <th className="py-2 px-4 font-semibold text-right">Size</th>
-                    <th className="py-2 px-4 font-semibold text-right">Pages</th>
-                    <th className="py-2 px-4 font-semibold text-right">Chunks</th>
-                    <th className="py-2 px-4 font-semibold">Status</th>
-                    <th className="py-2 px-4 font-semibold text-right">Added</th>
+          <div className="rounded-[22px] border border-hair bg-card shadow-soft overflow-hidden">
+            <div tabIndex={0} role="region" aria-label="Collection documents" className="overflow-x-auto outline-none">
+              <table className="w-full min-w-[680px] text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-hair bg-sunk/40 text-xs text-mute">
+                    <th scope="col" className="py-3.5 px-6 font-medium">Document</th>
+                    <th scope="col" className="py-3.5 px-4 font-medium">Type</th>
+                    <th scope="col" className="py-3.5 px-4 font-medium text-right">Size</th>
+                    <th scope="col" className="py-3.5 px-4 font-medium text-right">Pages</th>
+                    <th scope="col" className="py-3.5 px-4 font-medium text-right">Chunks</th>
+                    <th scope="col" className="py-3.5 px-4 font-medium">Status</th>
+                    <th scope="col" className="py-3.5 px-6 font-medium text-right">Added</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--line)]">
+                <tbody className="divide-y divide-hair">
                   {collection.documents.map((doc) => (
                     <tr
                       key={doc.id}
                       className={cn(
-                        "h-11 hover:bg-[var(--surface-2)]/50 transition-colors",
-                        doc.status === "failed" && "bg-[var(--negative-subtle)]"
+                        "transition-colors hover:bg-sunk/45",
+                        doc.status === "failed" && "bg-[var(--negative-subtle)]/40"
                       )}
                     >
-                      <td className="py-2 px-4 font-medium text-[var(--ink)]">
-                        <div className="flex items-center gap-2">
-                          <FileText className="w-3.5 h-3.5 text-[var(--subtle)] shrink-0" />
-                          <span className="truncate max-w-xs">{doc.name}</span>
+                      <td className="py-3.5 px-6">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <FileText className="w-4 h-4 text-faint shrink-0" />
+                          <div className="min-w-0">
+                            <span className="font-medium text-xs sm:text-[13px] text-ink truncate block max-w-xs">
+                              {doc.name}
+                            </span>
+                            {doc.status === "processing" && doc.progressPercent !== undefined && (
+                              <div className="mt-1.5 h-1 w-32 overflow-hidden rounded-full bg-sunk">
+                                <div
+                                  className="h-full rounded-full bg-ink transition-all duration-300"
+                                  style={{ width: `${doc.progressPercent}%` }}
+                                />
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </td>
-                      <td className="py-2 px-4">
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono-numbers bg-[var(--surface-2)] text-[var(--muted)] border border-[var(--line)]">
+                      <td className="py-3.5 px-4">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-mono-numbers bg-sunk text-mute border border-hair">
                           {doc.type}
                         </span>
                       </td>
-                      <td className="py-2 px-4 text-right font-mono-numbers text-[11px] text-[var(--muted)] tabular-nums">
+                      <td className="py-3.5 px-4 text-right font-mono-numbers text-xs text-mute">
                         {(doc.sizeBytes / 1024).toFixed(0)} KB
                       </td>
-                      <td className="py-2 px-4 text-right font-mono-numbers text-[11px] text-[var(--muted)] tabular-nums">
+                      <td className="py-3.5 px-4 text-right font-mono-numbers text-xs text-mute">
                         {doc.pages}
                       </td>
-                      <td className="py-2 px-4 text-right font-mono-numbers font-medium text-[var(--ink)] tabular-nums">
+                      <td className="py-3.5 px-4 text-right font-mono-numbers text-xs font-medium text-ink">
                         {doc.chunksCount > 0 ? doc.chunksCount.toLocaleString() : "—"}
                       </td>
-                      <td className="py-2 px-4">
+                      <td className="py-3.5 px-4">
                         <StatusPill
                           status={doc.status}
                           progressPercent={doc.progressPercent}
@@ -236,7 +353,7 @@ function CollectionDetailContent() {
                           }
                         />
                       </td>
-                      <td className="py-2 px-4 text-right text-[11px] text-[var(--muted)] tabular-nums">
+                      <td className="py-3.5 px-6 text-right font-mono-numbers text-xs text-mute whitespace-nowrap">
                         {formatRelativeTime(doc.addedAt)}
                       </td>
                     </tr>
@@ -248,71 +365,61 @@ function CollectionDetailContent() {
         </div>
       )}
 
-      {/* Tab: Indexes */}
+      {/* ── Tab: Indexes ────────────────────────────────────────── */}
       {activeTab === "indexes" && (
-        <div className="space-y-5">
-          <div className="p-3.5 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] flex items-start gap-2.5 text-xs">
-            <Info className="w-4 h-4 text-[var(--accent-bright)] shrink-0 mt-0.5" />
-            <div className="space-y-0.5">
-              <span className="font-semibold text-[var(--ink)]">
-                Index Immutability Architecture
-              </span>
-              <p className="text-[var(--muted)] text-[11px] leading-relaxed">
-                Chunk sizes, overlaps, and embedding models determine the vector space. Any change to chunking or embeddings requires a separate index to preserve evaluation comparability.
+        <div className="space-y-6">
+          <div className="rounded-[18px] border border-hair bg-sunk/50 px-5 py-4 flex items-start gap-3 text-xs">
+            <Info className="w-4 h-4 text-ink shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-medium text-ink">Indexes are immutable</p>
+              <p className="text-mute leading-relaxed">
+                Chunk sizes, overlaps, and embedding models define the vector space. Any change creates a new index so A/B evaluation comparisons remain apples-to-apples.
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {collection.indexes.map((idx) => (
               <div
                 key={idx.id}
-                className="p-4 rounded-lg border border-[var(--line)] bg-[var(--surface)] space-y-3 shadow-xs"
+                className="rounded-[22px] border border-hair bg-card shadow-soft overflow-hidden"
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Database className="w-4 h-4 text-[var(--accent-bright)]" />
-                    <span className="font-semibold text-xs text-[var(--ink)]">
-                      {idx.name}
-                    </span>
+                <div className="flex items-center justify-between px-6 py-4 border-b border-hair">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Database className="w-4 h-4 text-mute shrink-0" />
+                    <span className="font-medium text-sm text-ink truncate">{idx.name}</span>
                   </div>
                   {idx.isDefault && (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[var(--positive-subtle)] text-[var(--positive)] border border-[var(--positive)]/30">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--positive-subtle)] text-pos shrink-0">
+                      <span className="size-1.5 rounded-full bg-pos" />
                       Active
                     </span>
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-xs font-mono-numbers">
-                  <div className="p-2.5 rounded-md bg-[var(--surface-2)] border border-[var(--line)]">
-                    <span className="text-[10px] text-[var(--muted)] block font-sans">
-                      Embedding model
-                    </span>
-                    <span className="text-[var(--ink)] font-medium truncate block mt-0.5">
+                {/* Single-surface hairline 2x2 grid (no cards-inside-cards) */}
+                <div className="grid grid-cols-2 divide-y divide-hair">
+                  <div className="px-6 py-4 border-r border-hair">
+                    <span className="text-[11px] text-mute block">Embedding model</span>
+                    <span className="text-xs text-ink font-mono-numbers truncate block mt-1">
                       {idx.embeddingModel}
                     </span>
                   </div>
-                  <div className="p-2.5 rounded-md bg-[var(--surface-2)] border border-[var(--line)]">
-                    <span className="text-[10px] text-[var(--muted)] block font-sans">
-                      Vector dimension
-                    </span>
-                    <span className="text-[var(--ink)] font-medium block mt-0.5">
+                  <div className="px-6 py-4">
+                    <span className="text-[11px] text-mute block">Vector dimension</span>
+                    <span className="text-xs text-ink font-mono-numbers block mt-1">
                       {idx.dimension} dims
                     </span>
                   </div>
-                  <div className="p-2.5 rounded-md bg-[var(--surface-2)] border border-[var(--line)]">
-                    <span className="text-[10px] text-[var(--muted)] block font-sans">
-                      Chunk size / overlap
-                    </span>
-                    <span className="text-[var(--ink)] font-medium block mt-0.5">
+                  <div className="px-6 py-4 border-r border-hair">
+                    <span className="text-[11px] text-mute block">Chunking</span>
+                    <span className="text-xs text-ink font-mono-numbers block mt-1">
                       {idx.chunkSize} / {idx.chunkOverlap} tokens
                     </span>
                   </div>
-                  <div className="p-2.5 rounded-md bg-[var(--surface-2)] border border-[var(--line)]">
-                    <span className="text-[10px] text-[var(--muted)] block font-sans">
-                      Indexed chunks
-                    </span>
-                    <span className="text-[var(--ink)] font-medium block tabular-nums mt-0.5">
+                  <div className="px-6 py-4">
+                    <span className="text-[11px] text-mute block">Indexed chunks</span>
+                    <span className="text-xs text-ink font-mono-numbers block mt-1">
                       {idx.chunkCount.toLocaleString()}
                     </span>
                   </div>
@@ -323,42 +430,54 @@ function CollectionDetailContent() {
         </div>
       )}
 
-      {/* Tab: Settings */}
+      {/* ── Tab: Settings ───────────────────────────────────────── */}
       {activeTab === "settings" && (
-        <div className="max-w-xl space-y-5">
-          <div className="p-5 rounded-lg border border-[var(--line)] bg-[var(--surface)] space-y-3.5 text-xs shadow-xs">
-            <h3 className="font-bold text-sm text-[var(--ink)]">
-              Collection Properties
-            </h3>
+        <div className="max-w-xl space-y-6">
+          <div className="rounded-[22px] border border-hair bg-card shadow-soft p-6 space-y-4">
             <div>
-              <label className="block text-xs font-medium text-[var(--ink)] mb-1">Name</label>
+              <h2 className="font-serif-display text-2xl font-normal text-ink">
+                Collection properties
+              </h2>
+              <p className="text-xs text-mute mt-1">
+                Metadata describing this knowledge base.
+              </p>
+            </div>
+            <div>
+              <label htmlFor="detail-col-name" className="block text-xs font-medium text-ink mb-1.5">
+                Name
+              </label>
               <input
+                id="detail-col-name"
                 type="text"
                 defaultValue={collection.name}
-                className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] text-xs text-[var(--ink)] outline-none focus:border-[var(--accent)]"
+                className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink outline-none focus:border-ink transition-colors"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-[var(--ink)] mb-1">Description</label>
+              <label htmlFor="detail-col-desc" className="block text-xs font-medium text-ink mb-1.5">
+                Description
+              </label>
               <textarea
+                id="detail-col-desc"
                 rows={3}
                 defaultValue={collection.description}
-                className="w-full px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] text-xs text-[var(--ink)] resize-none outline-none focus:border-[var(--accent)]"
+                className="w-full px-3.5 py-2.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink resize-none outline-none focus:border-ink transition-colors"
               />
             </div>
           </div>
 
-          <div className="p-5 rounded-lg border border-[var(--negative)]/30 bg-[var(--negative-subtle)] space-y-2.5 text-xs">
-            <h3 className="font-bold text-sm text-[var(--negative)]">
-              Danger Zone
-            </h3>
-            <p className="text-[var(--muted)] text-[11px] leading-relaxed">
-              Deleting this collection will permanently purge {collection.documents.length} documents and {collection.chunksCount.toLocaleString()} vector chunks from the database.
+          <div className="rounded-[22px] border border-neg/30 bg-[var(--negative-subtle)]/40 p-6 space-y-3">
+            <h2 className="font-serif-display text-2xl font-normal text-neg">
+              Danger zone
+            </h2>
+            <p className="text-xs text-mute leading-relaxed">
+              Deleting this collection will permanently purge {collection.documents.length} documents and{" "}
+              {collection.chunksCount.toLocaleString()} vector chunks.
             </p>
             <button
               type="button"
               onClick={() => setDeleteConfirmOpen(true)}
-              className="px-3.5 py-1.5 rounded-lg bg-[var(--negative)] hover:opacity-90 text-white font-medium cursor-pointer transition-opacity"
+              className="inline-flex h-9 items-center px-4 rounded-full bg-neg text-white text-xs font-medium cursor-pointer transition-opacity hover:opacity-90"
             >
               Delete collection
             </button>
@@ -366,49 +485,50 @@ function CollectionDetailContent() {
         </div>
       )}
 
-      {/* Failed Document Drawer (Sheet) */}
+      {/* ── Failed Document Drawer (Sheet) ──────────────────────── */}
       {selectedFailedDoc && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex justify-end animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex justify-end animate-in fade-in duration-150">
           <div
             className="fixed inset-0"
             onClick={() => setSelectedFailedDoc(null)}
           />
 
-          <div className="relative w-full max-w-md bg-[var(--surface)] border-l border-[var(--line-strong)] shadow-2xl h-full flex flex-col z-10 text-xs">
-            <div className="flex items-center justify-between p-4 border-b border-[var(--line)]">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-[var(--negative)]" />
-                <span className="font-semibold text-xs text-[var(--ink)]">
-                  Ingestion Failure Details
+          <div className="relative w-full max-w-md bg-card border-l border-hair-strong shadow-lift h-full flex flex-col z-10 text-xs sm:rounded-l-[24px] overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-hair">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-neg" />
+                <span className="font-medium text-sm text-ink">
+                  Ingestion failure
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedFailedDoc(null)}
-                className="p-1 rounded text-[var(--subtle)] hover:text-[var(--ink)] cursor-pointer"
+                aria-label="Close drawer"
+                className="grid size-8 place-items-center rounded-full text-faint hover:bg-sunk hover:text-ink transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-5 flex-1 overflow-y-auto space-y-4">
+            <div className="p-6 flex-1 overflow-y-auto space-y-5">
               <div>
-                <span className="text-[11px] text-[var(--muted)]">Document</span>
-                <p className="font-mono-numbers text-xs text-[var(--ink)] mt-0.5">
+                <span className="text-[11px] text-mute block">Document</span>
+                <p className="font-mono-numbers text-xs text-ink mt-1">
                   {selectedFailedDoc.name}
                 </p>
               </div>
 
               <div>
-                <span className="text-[11px] text-[var(--muted)]">Error Code</span>
-                <p className="font-mono-numbers text-xs text-[var(--negative)] font-medium mt-0.5">
+                <span className="text-[11px] text-mute block">Error code</span>
+                <p className="font-mono-numbers text-xs text-neg font-medium mt-1">
                   ERR_PDF_CORRUPT_STREAM
                 </p>
               </div>
 
               <div>
-                <span className="text-[11px] text-[var(--muted)]">Diagnostics</span>
-                <pre className="p-3 rounded-lg bg-[var(--surface-2)] border border-[var(--line)] text-[11px] font-mono-numbers text-[var(--negative)] whitespace-pre-wrap leading-relaxed mt-1 overflow-x-auto">
+                <span className="text-[11px] text-mute block">Worker traceback</span>
+                <pre className="p-4 rounded-[14px] bg-sunk border border-hair text-[11px] font-mono-numbers text-neg whitespace-pre-wrap leading-relaxed mt-1.5 overflow-x-auto">
                   {selectedFailedDoc.errorMessage || "Unknown parser exception."}
                   {"\n"}at PdfParser.extractStreams (parser/pdf.py:142)
                   {"\n"}at IngestionWorker.process_chunks (worker/ingest.py:88)
@@ -416,11 +536,11 @@ function CollectionDetailContent() {
               </div>
             </div>
 
-            <div className="p-4 border-t border-[var(--line)] bg-[var(--surface-2)] flex items-center justify-end gap-2.5">
+            <div className="px-6 py-4 border-t border-hair bg-sunk/50 flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setSelectedFailedDoc(null)}
-                className="px-3.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] font-medium cursor-pointer"
+                className="inline-flex h-9 items-center px-4 rounded-full border border-hair-strong bg-card hover:bg-sunk text-ink font-medium cursor-pointer transition-colors"
               >
                 Close
               </button>
@@ -430,7 +550,7 @@ function CollectionDetailContent() {
                   retryDocument(collection.id, selectedFailedDoc.id);
                   setSelectedFailedDoc(null);
                 }}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium cursor-pointer"
+                className="inline-flex h-9 items-center gap-1.5 px-4 rounded-full bg-ink text-paper font-medium cursor-pointer hover:opacity-90 transition-opacity"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Retry ingestion</span>
@@ -440,46 +560,44 @@ function CollectionDetailContent() {
         </div>
       )}
 
-      {/* Delete Confirmation Modal */}
-      {deleteConfirmOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4">
-          <div
-            className="fixed inset-0"
+      {/* ── Accessible Native Delete Confirmation Dialog ────────── */}
+      <dialog
+        ref={deleteDialogRef}
+        {...({ closedby: "any" } as Record<string, string>)}
+        aria-labelledby="delete-collection-title"
+        className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-[24px] border border-hair-strong bg-card p-6 text-ink shadow-lift space-y-4"
+      >
+        <h1 id="delete-collection-title" className="font-serif-display text-2xl font-normal text-ink">
+          Delete collection?
+        </h1>
+        <p className="text-xs text-mute leading-relaxed">
+          Are you sure you want to delete <strong className="text-ink font-medium">{collection.name}</strong>? This removes {collection.documents.length} documents and {collection.chunksCount.toLocaleString()} vector chunks.
+        </p>
+        <div className="flex items-center justify-end gap-2.5 pt-2">
+          <button
+            type="button"
+            autoFocus
             onClick={() => setDeleteConfirmOpen(false)}
-          />
-          <div className="relative w-full max-w-sm rounded-xl bg-[var(--surface)] border border-[var(--line-strong)] p-5 z-10 text-xs space-y-3.5 shadow-2xl">
-            <h3 className="font-bold text-sm text-[var(--ink)]">
-              Confirm Collection Deletion
-            </h3>
-            <p className="text-xs text-[var(--muted)] leading-relaxed">
-              Are you sure you want to delete <strong className="text-[var(--ink)]">{collection.name}</strong>? This cascades and removes {collection.documents.length} documents and {collection.chunksCount.toLocaleString()} vector chunks.
-            </p>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setDeleteConfirmOpen(false)}
-                className="px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink)] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteCollection}
-                className="px-3.5 py-1.5 rounded-lg bg-[var(--negative)] text-white font-medium cursor-pointer"
-              >
-                Delete forever
-              </button>
-            </div>
-          </div>
+            className="inline-flex h-9 items-center px-4 rounded-full border border-hair-strong bg-card hover:bg-sunk text-ink text-xs font-medium cursor-pointer transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleDeleteCollection}
+            className="inline-flex h-9 items-center px-4 rounded-full bg-neg text-white text-xs font-medium cursor-pointer hover:opacity-90 transition-opacity"
+          >
+            Delete forever
+          </button>
         </div>
-      )}
+      </dialog>
     </div>
   );
 }
 
 export default function CollectionDetailPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-xs text-[var(--muted)]">Loading collection...</div>}>
+    <Suspense fallback={<div className="p-8 text-xs text-mute">Loading collection…</div>}>
       <CollectionDetailContent />
     </Suspense>
   );

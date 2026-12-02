@@ -1,29 +1,35 @@
 "use client";
 
-import React, { useState, useRef, useEffect, Suspense } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useApp } from "../../../../lib/store/app-context";
 import { CitationChip } from "../../../../components/domain/citation-chip";
 import { ChunkView } from "../../../../components/domain/chunk-view";
 import { ConfigTags } from "../../../../components/domain/config-tags";
-import { ChatMessage, RetrievedChunk, PipelineConfig } from "../../../../lib/types";
+import { ChatMessage, PipelineConfig, RetrievedChunk } from "../../../../lib/types";
 import { formatDuration } from "../../../../lib/format";
 import {
-  Send,
-  Square,
-  Settings,
+  ArrowLeft,
+  BookmarkPlus,
+  Check,
+  Copy,
+  FileText,
   PanelRightClose,
   PanelRightOpen,
-  Copy,
-  Check,
   Search,
-  ArrowLeft,
+  Send,
+  SlidersHorizontal,
+  Square,
   X,
-  FileText,
-  BookmarkPlus,
 } from "lucide-react";
 import { cn } from "../../../../lib/utils";
 import { Mascot } from "../../../../components/ui/mascot";
+
+const SUGGESTED_PROMPTS = [
+  "Compare Microsoft capex vs fiscal 2024",
+  "What are Microsoft's AI silicon supply risks?",
+  "What does the filing say about Tesla?",
+];
 
 function GroundedChatContent() {
   const params = useParams();
@@ -51,7 +57,7 @@ function GroundedChatContent() {
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [sourcesPanelOpen, setSourcesPanelOpen] = useState(true);
   const [retrievalDrawerChunk, setRetrievalDrawerChunk] = useState<ChatMessage | null>(null);
-  const [highlightedChunkId, setHighlightedChunkId] = useState<string | null>(null);
+  const [highlightedChunkId, setHighlightedChunkId] = useState<string | null>("chk-aapl-svc");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Chat conversation state
@@ -116,50 +122,57 @@ function GroundedChatContent() {
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const streamIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const idSeqRef = useRef(0);
 
-  // Active selected message for sources panel (defaults to last assistant message)
+  // Active selected message for sources panel
   const assistantMessages = messages.filter((m) => m.role === "assistant" && m.retrievedChunks);
   const [selectedMessageId, setSelectedMessageId] = useState<string>(
     assistantMessages.length > 0 ? assistantMessages[assistantMessages.length - 1].id : ""
   );
 
-  const activeMessage = messages.find((m) => m.id === selectedMessageId) || assistantMessages[assistantMessages.length - 1];
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
+  const activeMessage =
+    messages.find((m) => m.id === selectedMessageId) ||
+    assistantMessages[assistantMessages.length - 1];
 
   useEffect(() => {
-    scrollToBottom();
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isStreaming]);
 
-  // Handle send
-  const handleSend = () => {
-    if (!input.trim() || isStreaming) return;
+  useEffect(() => {
+    return () => {
+      if (streamIntervalRef.current) clearInterval(streamIntervalRef.current);
+    };
+  }, []);
+
+  const handleSend = (overridePrompt?: string) => {
+    const queryText = (overridePrompt ?? input).trim();
+    if (!queryText || isStreaming) return;
+
+    idSeqRef.current += 1;
+    const seq = idSeqRef.current;
 
     const userMsg: ChatMessage = {
-      id: `msg-usr-${Date.now()}`,
+      id: `msg-usr-${seq}`,
       role: "user",
-      content: input.trim(),
+      content: queryText,
       createdAt: new Date().toISOString(),
     };
 
-    const newMessages = [...messages, userMsg];
-    setMessages(newMessages);
-    setInput("");
+    setMessages((prev) => [...prev, userMsg]);
+    if (!overridePrompt) setInput("");
     setIsStreaming(true);
 
-    const assistantMsgId = `msg-ast-${Date.now()}`;
+    const assistantMsgId = `msg-ast-${seq}`;
     setSelectedMessageId(assistantMsgId);
 
-    // Mock realistic retrieval and answers based on user question
-    const isNotFoundQuery = userMsg.content.toLowerCase().includes("tesla") || userMsg.content.toLowerCase().includes("spacex");
+    const isNotFoundQuery =
+      queryText.toLowerCase().includes("tesla") || queryText.toLowerCase().includes("spacex");
 
     const retrievedChunks: RetrievedChunk[] = isNotFoundQuery
       ? [
           {
-            id: "chk-notfound-1",
+            id: `chk-nf-${seq}`,
             docName: "Apple_FY2025_Form_10K.pdf",
             page: 12,
             text: "General competitive environment across consumer electronics, wearables, and enterprise mobility software.",
@@ -170,7 +183,7 @@ function GroundedChatContent() {
         ]
       : [
           {
-            id: `chk-res-${Date.now()}-1`,
+            id: `chk-res-${seq}-1`,
             docName: "Microsoft_FY2025_Annual_Report.pdf",
             page: 48,
             text: "Our ability to meet rising demand for AI infrastructure depends on specialized third-party silicon and high-bandwidth memory suppliers. Single-source fabricators represent primary operational risks.",
@@ -180,7 +193,7 @@ function GroundedChatContent() {
             isGroundTruth: true,
           },
           {
-            id: `chk-res-${Date.now()}-2`,
+            id: `chk-res-${seq}-2`,
             docName: "Microsoft_FY2025_Annual_Report.pdf",
             page: 52,
             text: "Capital expenditures for property, plant, and equipment including assets acquired under finance leases totaled $55.7 billion, compared to $44.5 billion in fiscal 2024.",
@@ -189,7 +202,7 @@ function GroundedChatContent() {
             isCited: true,
           },
           {
-            id: `chk-res-${Date.now()}-3`,
+            id: `chk-res-${seq}-3`,
             docName: "Amazon_Q4_Shareholder_Letter.md",
             page: 4,
             text: "AWS annualized revenue run rate surpassed $105 billion, with continued customer acceleration into Bedrock and Trainium clusters.",
@@ -199,15 +212,17 @@ function GroundedChatContent() {
           },
         ];
 
+    setHighlightedChunkId(retrievedChunks[0]?.id ?? null);
+
     const fullResponse = isNotFoundQuery
       ? "Not found in the documents. None of the ingested filings in this collection mention Tesla or SpaceX operations or financial metrics."
-      : `Based on the ingested annual reports, Microsoft noted that its cloud AI scaling depends critically upon specialized third-party silicon and high-bandwidth memory suppliers [1]. Wafer backlogs and packaging constraints represent key margin risks [1]. Furthermore, capital expenditures for cloud PP&E rose to $55.7 billion in fiscal 2025 [2].`;
+      : "Based on the ingested annual reports, Microsoft noted that its cloud AI scaling depends critically upon specialized third-party silicon and high-bandwidth memory suppliers [1]. Wafer backlogs and packaging constraints represent key margin risks [1]. Furthermore, capital expenditures for cloud PP&E rose to $55.7 billion in fiscal 2025 [2].";
 
-    // Stream tokens
     const tokens = fullResponse.split(" ");
     let tokenIdx = 0;
 
-    const streamInterval = setInterval(() => {
+    if (streamIntervalRef.current) clearInterval(streamIntervalRef.current);
+    streamIntervalRef.current = setInterval(() => {
       tokenIdx += 2;
       const currentText = tokens.slice(0, tokenIdx).join(" ");
 
@@ -217,32 +232,36 @@ function GroundedChatContent() {
           return prev.map((m) =>
             m.id === assistantMsgId ? { ...m, content: currentText } : m
           );
-        } else {
-          return [
-            ...prev,
-            {
-              id: assistantMsgId,
-              role: "assistant",
-              content: currentText,
-              citations: isNotFoundQuery ? [] : [1, 2],
-              latencyMs: 1180,
-              tokens: 284,
-              retrievedChunks,
-              isNotFound: isNotFoundQuery,
-              createdAt: new Date().toISOString(),
-            },
-          ];
         }
+        return [
+          ...prev,
+          {
+            id: assistantMsgId,
+            role: "assistant",
+            content: currentText,
+            citations: isNotFoundQuery ? [] : [1, 2],
+            latencyMs: 1180,
+            tokens: 284,
+            retrievedChunks,
+            isNotFound: isNotFoundQuery,
+            createdAt: new Date().toISOString(),
+          },
+        ];
       });
 
       if (tokenIdx >= tokens.length) {
-        clearInterval(streamInterval);
+        if (streamIntervalRef.current) clearInterval(streamIntervalRef.current);
+        streamIntervalRef.current = null;
         setIsStreaming(false);
       }
     }, 45);
   };
 
   const cancelStreaming = () => {
+    if (streamIntervalRef.current) {
+      clearInterval(streamIntervalRef.current);
+      streamIntervalRef.current = null;
+    }
     setIsStreaming(false);
   };
 
@@ -252,21 +271,27 @@ function GroundedChatContent() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  // Render markdown text with interactive citation chips
-  const renderMessageContent = (text: string, chunks?: RetrievedChunk[]) => {
-    const parts = text.split(/(\[\d+\])/g);
+  const renderMessageContent = (msg: ChatMessage) => {
+    const parts = msg.content.split(/(\[\d+\])/g);
+    const chunks = msg.retrievedChunks;
     return parts.map((part, i) => {
       const match = part.match(/\[(\d+)\]/);
       if (match) {
         const citationNum = parseInt(match[1], 10);
         const chunk = chunks && chunks[citationNum - 1];
+        const isActive =
+          !!chunk &&
+          activeMessage?.id === msg.id &&
+          highlightedChunkId === chunk.id;
         return (
           <CitationChip
             key={i}
             index={citationNum}
             chunk={chunk}
+            active={isActive}
             onClick={() => {
               if (chunk) {
+                setSelectedMessageId(msg.id);
                 setHighlightedChunkId(chunk.id);
                 setSourcesPanelOpen(true);
               }
@@ -278,364 +303,457 @@ function GroundedChatContent() {
     });
   };
 
+  const citedChunks = activeMessage?.retrievedChunks?.filter((c) => c.isCited) ?? [];
+  const uncitedChunks = activeMessage?.retrievedChunks?.filter((c) => !c.isCited) ?? [];
+
   return (
-    <div className="flex h-[calc(100vh-3.25rem)] w-full overflow-hidden bg-[var(--bg)] text-[var(--fg)]">
-      {/* Left/Main: Conversation Pane */}
-      <div className="flex-1 flex flex-col min-w-0 h-full border-r border-[var(--border)] relative">
-        {/* Header Strip with Collection Context & Runtime Config */}
-        <div className="h-11 px-4 border-b border-[var(--border)] bg-[var(--surface-2)] flex items-center justify-between gap-3 shrink-0 text-xs">
-          <div className="flex items-center gap-2 min-w-0">
+    <div className="flex h-[calc(100vh-3.5rem)] w-full overflow-hidden bg-paper text-ink">
+      {/* ── Left/Main: Conversation Pane ────────────────────────── */}
+      <div className="flex-1 flex flex-col min-w-0 h-full relative">
+        {/* Top Context Strip */}
+        <div className="h-12 px-5 border-b border-hair bg-paper/90 backdrop-blur-md flex items-center justify-between gap-3 shrink-0 text-xs z-20">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => router.push(`/collections/${collectionId}`)}
-              className="p-1 rounded text-[var(--subtle)] hover:text-[var(--fg)] cursor-pointer"
-              title="Back to Collection"
+              className="grid size-7 place-items-center rounded-full text-mute hover:bg-sunk hover:text-ink transition-colors cursor-pointer shrink-0"
+              title="Back to collection"
+              aria-label="Back to collection"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
             </button>
-            <span className="font-semibold text-[var(--fg)] truncate">
+            <span className="font-medium text-ink truncate">
               {collection?.name || "Collection"}
             </span>
-            <span className="text-[var(--subtle)]">•</span>
-            <ConfigTags config={activeConfig} />
+            <span className="text-faint hidden sm:inline">·</span>
+            <ConfigTags config={activeConfig} className="hidden sm:inline-flex" />
           </div>
 
-          <div className="flex items-center gap-2">
-            {/* Config Popover Button */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setIsConfigOpen((p) => !p)}
               className={cn(
-                "flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer",
+                "inline-flex h-8 items-center gap-1.5 px-3 rounded-full text-xs font-medium border transition-colors cursor-pointer",
                 isConfigOpen
-                  ? "bg-[var(--accent)] text-white border-[var(--accent)]"
-                  : "bg-[var(--surface)] text-[var(--fg)] border-[var(--border)] hover:bg-[var(--surface-2)]"
+                  ? "bg-ink text-paper border-ink"
+                  : "bg-card text-ink border-hair hover:border-hair-strong"
               )}
             >
-              <Settings className="w-3.5 h-3.5" />
-              <span>Pipeline Config</span>
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Pipeline config</span>
             </button>
 
-            {/* Toggle Sources Panel */}
             <button
               type="button"
               onClick={() => setSourcesPanelOpen((p) => !p)}
-              title={sourcesPanelOpen ? "Collapse Sources" : "Expand Sources"}
-              className="p-1.5 rounded-md border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-2)] text-[var(--subtle)] hover:text-[var(--fg)] cursor-pointer"
+              title={sourcesPanelOpen ? "Hide sources" : "Show sources"}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 px-3 rounded-full border text-xs transition-colors cursor-pointer",
+                sourcesPanelOpen
+                  ? "border-hair-strong bg-sunk text-ink"
+                  : "border-hair bg-card text-mute hover:text-ink"
+              )}
             >
               {sourcesPanelOpen ? (
-                <PanelRightClose className="w-4 h-4" />
+                <PanelRightClose className="w-3.5 h-3.5" />
               ) : (
-                <PanelRightOpen className="w-4 h-4" />
+                <PanelRightOpen className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">Sources</span>
+              {activeMessage?.retrievedChunks && (
+                <span className="font-mono-numbers text-[11px] text-mute">
+                  {activeMessage.retrievedChunks.length}
+                </span>
               )}
             </button>
           </div>
         </div>
 
-        {/* Config Flyout / Popover */}
+        {/* Config Flyout Popover */}
         {isConfigOpen && (
-          <div className="absolute top-12 left-4 right-4 sm:left-auto sm:right-16 sm:w-96 p-4 rounded-xl bg-[var(--surface)] border border-[var(--line-strong)] shadow-2xl z-30 text-xs space-y-3.5 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-2 border-b border-[var(--border)]">
-              <span className="font-semibold text-sm text-[var(--fg)]">
-                Pipeline Query Configuration
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsConfigOpen(false)}
-                className="p-1 rounded text-[var(--subtle)] hover:text-[var(--fg)] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
+          <>
+            <div className="fixed inset-0 z-20" onClick={() => setIsConfigOpen(false)} />
+            <div className="absolute top-14 left-4 right-4 sm:left-auto sm:right-6 sm:w-96 p-5 rounded-[22px] bg-card border border-hair-strong shadow-lift z-30 text-xs space-y-4 animate-in fade-in duration-150">
+              <div className="flex items-center justify-between pb-3 border-b border-hair">
+                <div>
+                  <span className="font-serif-display text-xl text-ink block leading-none">
+                    Pipeline configuration
+                  </span>
+                  <span className="text-[11px] text-mute mt-1 block">
+                    Tune retrieval and generation parameters live.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsConfigOpen(false)}
+                  aria-label="Close configuration"
+                  className="grid size-7 place-items-center rounded-full text-faint hover:bg-sunk hover:text-ink cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
 
-            <div>
-              <label className="block text-[var(--subtle)] font-medium mb-1">
-                Chat Model
-              </label>
-              <select
-                value={activeConfig.chat_model}
-                onChange={(e) =>
-                  setActiveConfig((prev) => ({ ...prev, chat_model: e.target.value }))
-                }
-                className="w-full px-2.5 py-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] text-xs text-[var(--fg)]"
-              >
-                <option value="openai/gpt-4o">OpenAI · GPT-4o (Omni)</option>
-                <option value="openai/gpt-4o-mini">OpenAI · GPT-4o Mini</option>
-                <option value="anthropic/claude-3-7-sonnet">Anthropic · Claude 3.7 Sonnet</option>
-                <option value="anthropic/claude-3-5-haiku">Anthropic · Claude 3.5 Haiku</option>
-                <option value="ollama/llama3.3:70b">Ollama · Llama 3.3 (70B)</option>
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[var(--subtle)] font-medium mb-1">
-                  Retrieval Mode
+                <label htmlFor="chat-model-select" className="block text-mute font-medium mb-1.5">
+                  Chat model
                 </label>
                 <select
-                  value={activeConfig.retrieval_mode}
+                  id="chat-model-select"
+                  value={activeConfig.chat_model}
                   onChange={(e) =>
-                    setActiveConfig((prev) => ({
-                      ...prev,
-                      retrieval_mode: e.target.value as PipelineConfig["retrieval_mode"],
-                    }))
+                    setActiveConfig((prev) => ({ ...prev, chat_model: e.target.value }))
                   }
-                  className="w-full px-2.5 py-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] text-xs text-[var(--fg)]"
+                  className="w-full h-9 px-3 rounded-[10px] border border-hair bg-sunk/60 text-xs text-ink font-mono-numbers outline-none focus:border-ink"
                 >
-                  <option value="hybrid">Hybrid (RRF)</option>
-                  <option value="vector">Vector Only</option>
-                  <option value="keyword">Keyword (tsvector)</option>
+                  <option value="openai/gpt-4o">OpenAI · GPT-4o (Omni)</option>
+                  <option value="openai/gpt-4o-mini">OpenAI · GPT-4o Mini</option>
+                  <option value="anthropic/claude-3-7-sonnet">Anthropic · Claude 3.7 Sonnet</option>
+                  <option value="anthropic/claude-3-5-haiku">Anthropic · Claude 3.5 Haiku</option>
+                  <option value="ollama/llama3.3:70b">Ollama · Llama 3.3 (70B)</option>
                 </select>
               </div>
 
-              <div>
-                <label className="block text-[var(--subtle)] font-medium mb-1">
-                  Top-K Chunks
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={activeConfig.top_k}
-                  onChange={(e) =>
-                    setActiveConfig((prev) => ({
-                      ...prev,
-                      top_k: parseInt(e.target.value, 10) || 5,
-                    }))
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] text-xs text-[var(--fg)] font-mono"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="retrieval-mode-select" className="block text-mute font-medium mb-1.5">
+                    Retrieval mode
+                  </label>
+                  <select
+                    id="retrieval-mode-select"
+                    value={activeConfig.retrieval_mode}
+                    onChange={(e) =>
+                      setActiveConfig((prev) => ({
+                        ...prev,
+                        retrieval_mode: e.target.value as PipelineConfig["retrieval_mode"],
+                      }))
+                    }
+                    className="w-full h-9 px-3 rounded-[10px] border border-hair bg-sunk/60 text-xs text-ink outline-none focus:border-ink"
+                  >
+                    <option value="hybrid">Hybrid (RRF)</option>
+                    <option value="vector">Vector only</option>
+                    <option value="keyword">Keyword (tsvector)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="top-k-input" className="block text-mute font-medium mb-1.5">
+                    Top-K chunks
+                  </label>
+                  <input
+                    id="top-k-input"
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={activeConfig.top_k}
+                    onChange={(e) =>
+                      setActiveConfig((prev) => ({
+                        ...prev,
+                        top_k: parseInt(e.target.value, 10) || 5,
+                      }))
+                    }
+                    className="w-full h-9 px-3 rounded-[10px] border border-hair bg-sunk/60 text-xs text-ink font-mono-numbers outline-none focus:border-ink"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-3 border-t border-hair">
+                <span className="text-[11px] text-faint">
+                  Reuse in Eval & Compare
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    savePipelineConfig({
+                      ...activeConfig,
+                      name: `Config ${activeConfig.chat_model.split("/")[1]}-${activeConfig.retrieval_mode}-k${activeConfig.top_k}`,
+                    });
+                    setIsConfigOpen(false);
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 px-3.5 rounded-full bg-ink text-paper text-[11px] font-medium cursor-pointer hover:opacity-90 transition-opacity"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5" />
+                  <span>Save config</span>
+                </button>
               </div>
             </div>
-
-            <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">
-              <span className="text-[10px] text-[var(--subtle)]">
-                Bridge from Chat to Eval benchmark
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  savePipelineConfig({
-                    ...activeConfig,
-                    name: `Config ${activeConfig.chat_model.split("/")[1]}-${activeConfig.retrieval_mode}-k${activeConfig.top_k}`,
-                  });
-                  setIsConfigOpen(false);
-                }}
-                className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-[var(--accent)] text-white text-[11px] font-medium cursor-pointer"
-              >
-                <BookmarkPlus className="w-3.5 h-3.5" />
-                <span>Save as Pipeline Config</span>
-              </button>
-            </div>
-          </div>
+          </>
         )}
 
         {/* Messages Scroll Area */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 space-y-6">
-          {messages.map((msg) => (
-            <div
-              key={msg.id}
-              onClick={() => {
-                if (msg.role === "assistant" && msg.retrievedChunks) {
-                  setSelectedMessageId(msg.id);
-                }
-              }}
-              className={cn(
-                "group flex flex-col max-w-3xl",
-                msg.role === "user" ? "ml-auto items-end" : "mr-auto items-start"
-              )}
-            >
-              {/* Message Bubble */}
-              <div
-                className={cn(
-                  "p-4 rounded-[14px] transition-all",
-                  msg.role === "user"
-                    ? "bg-[var(--ink)] text-[var(--surface)] rounded-br-xs max-w-xl text-sm leading-relaxed"
-                    : msg.isNotFound
-                    ? "bg-[var(--surface-2)] text-[var(--muted)] border border-[var(--line)] max-w-2xl text-base leading-[1.7] italic"
-                    : "bg-[var(--surface)] text-[var(--ink)] border border-[var(--line)] shadow-xs max-w-2xl text-base leading-[1.7]"
-                )}
-              >
-                {msg.role === "assistant"
-                  ? renderMessageContent(msg.content, msg.retrievedChunks)
-                  : msg.content}
+        <div className="flex-1 overflow-y-auto px-5 sm:px-10 py-8">
+          <div className="max-w-3xl mx-auto space-y-7">
+            {messages.map((msg) => {
+              const isSelected = activeMessage?.id === msg.id;
 
-                {/* Not found explanation badge */}
-                {msg.isNotFound && (
-                  <div className="mt-3 pt-2 border-t border-[var(--line)] flex items-center justify-between text-xs not-italic">
-                    <span className="text-[var(--subtle)]">
-                      Model instructed not to guess hallucinated facts.
-                    </span>
+              if (msg.role === "user") {
+                return (
+                  <div key={msg.id} className="flex justify-end">
+                    <div className="max-w-xl rounded-[20px] rounded-br-sm bg-ink text-paper px-5 py-3.5 text-sm leading-relaxed shadow-soft">
+                      {msg.content}
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  key={msg.id}
+                  onClick={() => {
+                    if (msg.retrievedChunks) {
+                      setSelectedMessageId(msg.id);
+                      if (msg.retrievedChunks[0]) {
+                        setHighlightedChunkId(msg.retrievedChunks[0].id);
+                      }
+                    }
+                  }}
+                  className="group flex flex-col items-start"
+                >
+                  {/* Answer Surface (no overflow-hidden so citation hover card never clips) */}
+                  <div
+                    className={cn(
+                      "w-full rounded-[22px] border px-6 py-5 transition-colors",
+                      msg.isNotFound
+                        ? "bg-sunk/55 border-hair text-mute"
+                        : isSelected
+                        ? "bg-card border-hair-strong shadow-soft text-ink"
+                        : "bg-card border-hair text-ink hover:border-hair-strong"
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-2.5 text-[11px] text-faint">
+                      <span className="font-medium text-mute">
+                        {msg.retrievedChunks ? "Grounded answer" : "Assistant"}
+                      </span>
+                      {isSelected && msg.retrievedChunks && (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-mute font-mono-numbers">
+                          <span className="size-1.5 rounded-full bg-pos" />
+                          Active in sources
+                        </span>
+                      )}
+                    </div>
+
+                    <div
+                      className={cn(
+                        "text-[15.5px] leading-[1.8]",
+                        msg.isNotFound && "italic text-mute"
+                      )}
+                    >
+                      {renderMessageContent(msg)}
+                    </div>
+
+                    {msg.isNotFound && (
+                      <div className="mt-4 pt-3 border-t border-hair flex items-center justify-between gap-3 text-xs not-italic">
+                        <span className="text-mute">
+                          Strict grounding prevented unsupported claims.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedMessageId(msg.id);
+                            setSourcesPanelOpen(true);
+                          }}
+                          className="text-ink underline underline-offset-4 font-medium cursor-pointer hover:opacity-75"
+                        >
+                          Show retrieved chunks
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Message Telemetry Footer */}
+                  <div className="flex items-center gap-3 mt-2 px-2 w-full text-[11px] text-faint font-mono-numbers">
+                    {msg.latencyMs && <span>{formatDuration(msg.latencyMs)}</span>}
+                    {msg.tokens && (
+                      <>
+                        <span>·</span>
+                        <span>{msg.tokens} tokens</span>
+                      </>
+                    )}
+                    {msg.retrievedChunks && (
+                      <>
+                        <span>·</span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRetrievalDrawerChunk(msg);
+                          }}
+                          className="text-mute hover:text-ink inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          <Search className="w-3 h-3" />
+                          <span>Inspect retrieval</span>
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
-                      onClick={() => {
-                        setSelectedMessageId(msg.id);
-                        setSourcesPanelOpen(true);
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        copyMessage(msg.content, msg.id);
                       }}
-                      className="text-[var(--accent)] underline hover:text-[var(--accent-hover)] font-medium cursor-pointer"
+                      className="p-1 text-faint hover:text-ink rounded-full cursor-pointer ml-auto transition-colors"
+                      title="Copy answer"
+                      aria-label="Copy answer"
                     >
-                      Show what was retrieved
+                      {copiedId === msg.id ? (
+                        <Check className="w-3.5 h-3.5 text-pos" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
                     </button>
                   </div>
-                )}
-              </div>
-
-              {/* Message Footer (Hoverable action bar) */}
-              {msg.role === "assistant" && (
-                <div className="flex items-center gap-3 mt-1.5 px-1 text-[11px] text-[var(--subtle)] font-mono opacity-80 group-hover:opacity-100 transition-opacity">
-                  {msg.latencyMs && <span>{formatDuration(msg.latencyMs)}</span>}
-                  {msg.tokens && (
-                    <>
-                      <span>•</span>
-                      <span>{msg.tokens} tokens</span>
-                    </>
-                  )}
-                  {msg.retrievedChunks && (
-                    <>
-                      <span>•</span>
-                      <button
-                        type="button"
-                        onClick={() => setRetrievalDrawerChunk(msg)}
-                        className="text-[var(--accent)] hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        <Search className="w-3 h-3" />
-                        <span>Inspect retrieval</span>
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => copyMessage(msg.content, msg.id)}
-                    className="p-1 hover:text-[var(--fg)] rounded cursor-pointer ml-auto"
-                    title="Copy Answer"
-                  >
-                    {copiedId === msg.id ? (
-                      <Check className="w-3.5 h-3.5 text-[var(--positive)]" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                  </button>
                 </div>
-              )}
-            </div>
-          ))}
-          {isStreaming && (
-            <div className="flex items-center gap-2.5 px-2 py-1 text-xs text-[var(--muted)]">
-              <Mascot name="retriever" pose="thinking" size={64} />
-              <span className="text-xs font-medium text-[var(--muted)] animate-pulse">Retrieving grounding chunks and synthesizing claims…</span>
-            </div>
-          )}
-          <div ref={messagesEndRef} />
+              );
+            })}
+
+            {isStreaming && (
+              <div className="flex items-center gap-3 px-2 py-1 text-xs text-mute">
+                <Mascot name="mochi" pose="document" size={44} />
+                <span className="animate-pulse">
+                  Retrieving grounding chunks and synthesizing claims…
+                </span>
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </div>
         </div>
 
-        {/* Composer Bar */}
-        <div className="p-4 border-t border-[var(--line)] bg-[var(--surface-2)]/60">
-          <div className="max-w-3xl mx-auto flex items-end gap-2 p-2 rounded-[14px] border border-[var(--line-strong)] bg-[var(--surface)] focus-within:border-[var(--accent)] shadow-xs transition-colors">
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              value={input}
-              placeholder="Ask a question grounded in this collection… (Enter sends, Shift+Enter for newline)"
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  handleSend();
-                }
-              }}
-              className="flex-1 max-h-32 bg-transparent text-sm text-[var(--ink)] placeholder:text-[var(--subtle)] resize-none outline-none p-2"
-            />
-
-            {isStreaming ? (
-              <button
-                type="button"
-                onClick={cancelStreaming}
-                className="p-2.5 rounded-full bg-[var(--negative)] text-white hover:opacity-90 transition-opacity cursor-pointer shrink-0"
-                title="Stop generation"
-              >
-                <Square className="w-4 h-4 fill-current" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSend}
-                disabled={!input.trim()}
-                className={cn(
-                  "p-2.5 rounded-full transition-all cursor-pointer shrink-0",
-                  input.trim()
-                    ? "bg-[var(--ink)] text-[var(--surface)] hover:opacity-90"
-                    : "bg-[var(--line-strong)] text-[var(--subtle)] cursor-not-allowed"
-                )}
-                title="Send message (Enter)"
-              >
-                <Send className="w-4 h-4" />
-              </button>
+        {/* Composer Bar + Quick Test Prompts */}
+        <div className="px-5 sm:px-10 pb-5 pt-3 border-t border-hair bg-paper">
+          <div className="max-w-3xl mx-auto space-y-2.5">
+            {!isStreaming && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-faint mr-1">Try:</span>
+                {SUGGESTED_PROMPTS.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => handleSend(prompt)}
+                    className="px-2.5 py-1 rounded-full border border-hair bg-card hover:border-hair-strong hover:bg-sunk text-[11px] text-mute hover:text-ink transition-colors cursor-pointer"
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
             )}
+
+            <div className="flex items-end gap-2 p-2 pl-4 rounded-[22px] border border-hair-strong bg-card focus-within:border-ink shadow-soft transition-colors">
+              <textarea
+                rows={1}
+                value={input}
+                aria-label="Ask a grounded question"
+                placeholder="Ask a question grounded in this collection… (Enter sends, Shift+Enter for newline)"
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                  }
+                }}
+                className="flex-1 max-h-32 bg-transparent text-sm text-ink placeholder:text-faint resize-none outline-none py-2"
+              />
+
+              {isStreaming ? (
+                <button
+                  type="button"
+                  onClick={cancelStreaming}
+                  className="grid size-9 place-items-center rounded-full bg-neg text-white hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+                  title="Stop generation"
+                  aria-label="Stop generation"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleSend()}
+                  disabled={!input.trim()}
+                  className={cn(
+                    "grid size-9 place-items-center rounded-full transition-all cursor-pointer shrink-0",
+                    input.trim()
+                      ? "bg-ink text-paper hover:opacity-90"
+                      : "bg-sunk text-faint cursor-not-allowed"
+                  )}
+                  title="Send message (Enter)"
+                  aria-label="Send message"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Right: Sources Panel */}
+      {/* ── Right: Retrieved Sources Panel ──────────────────────── */}
       {sourcesPanelOpen && (
-        <aside className="w-80 sm:w-96 border-l border-[var(--border)] bg-[var(--surface-2)] flex flex-col h-full shrink-0 select-none animate-in slide-in-from-right-4 duration-200">
-          <div className="h-11 px-4 border-b border-[var(--border)] flex items-center justify-between shrink-0">
+        <aside className="w-80 lg:w-[400px] border-l border-hair bg-sunk/55 flex flex-col h-full shrink-0 animate-in slide-in-from-right-4 duration-200">
+          <div className="h-12 px-5 border-b border-hair flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2">
-              <FileText className="w-4 h-4 text-[var(--accent)]" />
-              <span className="font-semibold text-xs text-[var(--fg)]">
-                Retrieved Sources
-              </span>
+              <FileText className="w-3.5 h-3.5 text-mute" />
+              <span className="font-medium text-xs text-ink">Retrieved sources</span>
+              {activeMessage?.retrievedChunks && (
+                <span className="px-2 py-0.5 rounded-full bg-card border border-hair text-[10px] font-mono-numbers text-mute">
+                  {activeMessage.retrievedChunks.length}
+                </span>
+              )}
             </div>
             <button
               type="button"
               onClick={() => setSourcesPanelOpen(false)}
-              className="p-1 rounded text-[var(--subtle)] hover:text-[var(--fg)] cursor-pointer"
+              aria-label="Close sources panel"
+              className="grid size-7 place-items-center rounded-full text-faint hover:bg-card hover:text-ink cursor-pointer transition-colors"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          <div className="flex-1 overflow-y-auto p-4 space-y-5">
             {activeMessage && activeMessage.retrievedChunks ? (
               <>
-                {/* Cited Chunks (Pinned at Top) */}
-                <div className="space-y-2.5">
-                  <span className="text-[10px] uppercase font-semibold text-[var(--accent)] tracking-wider block">
-                    Cited in Answer
-                  </span>
-                  {activeMessage.retrievedChunks
-                    .filter((c) => c.isCited)
-                    .map((chunk, i) => (
-                      <ChunkView
-                        key={chunk.id}
-                        chunk={chunk}
-                        citationIndex={i + 1}
-                        highlighted={highlightedChunkId === chunk.id}
-                        onSelect={() => setHighlightedChunkId(chunk.id)}
-                      />
-                    ))}
-                </div>
-
-                {/* Retrieved but not cited divider */}
-                {activeMessage.retrievedChunks.some((c) => !c.isCited) && (
-                  <div className="space-y-2.5 pt-2 border-t border-[var(--border)]">
-                    <span className="text-[10px] uppercase font-semibold text-[var(--subtle)] tracking-wider block">
-                      Retrieved but Not Cited
+                {citedChunks.length > 0 && (
+                  <div className="space-y-2">
+                    <span className="text-xs text-mute font-medium px-1 block">
+                      Cited in answer
                     </span>
-                    {activeMessage.retrievedChunks
-                      .filter((c) => !c.isCited)
-                      .map((chunk) => (
+                    <div className="rounded-[18px] border border-hair bg-card/70 shadow-soft overflow-hidden divide-y divide-hair">
+                      {citedChunks.map((chunk, i) => (
                         <ChunkView
                           key={chunk.id}
+                          variant="list"
+                          chunk={chunk}
+                          citationIndex={i + 1}
+                          highlighted={highlightedChunkId === chunk.id}
+                          onSelect={() => setHighlightedChunkId(chunk.id)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {uncitedChunks.length > 0 && (
+                  <div className="space-y-2">
+                    <span className="text-xs text-mute font-medium px-1 block">
+                      Retrieved, not cited
+                    </span>
+                    <div className="rounded-[18px] border border-hair bg-card/50 overflow-hidden divide-y divide-hair">
+                      {uncitedChunks.map((chunk) => (
+                        <ChunkView
+                          key={chunk.id}
+                          variant="list"
                           chunk={chunk}
                           highlighted={highlightedChunkId === chunk.id}
                           onSelect={() => setHighlightedChunkId(chunk.id)}
                         />
                       ))}
+                    </div>
                   </div>
                 )}
               </>
             ) : (
-              <div className="text-center py-12 text-xs text-[var(--subtle)]">
+              <div className="text-center py-12 text-xs text-faint">
                 Ask a question to see retrieved document chunks here.
               </div>
             )}
@@ -643,67 +761,65 @@ function GroundedChatContent() {
         </aside>
       )}
 
-      {/* Retrieval Inspector Drawer */}
+      {/* ── Retrieval Inspector Drawer ──────────────────────────── */}
       {retrievalDrawerChunk && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex justify-end animate-in fade-in duration-150">
           <div
             className="fixed inset-0"
             onClick={() => setRetrievalDrawerChunk(null)}
           />
 
-          <div className="relative w-full max-w-xl bg-[var(--surface)] border-l border-[var(--line-strong)] shadow-2xl h-full flex flex-col z-10 text-xs">
-            <div className="flex items-center justify-between p-4 border-b border-[var(--border)]">
-              <div className="flex items-center gap-2">
-                <Search className="w-4 h-4 text-[var(--accent)]" />
-                <span className="font-semibold text-sm text-[var(--fg)]">
-                  Retrieval Execution Inspector
+          <div className="relative w-full max-w-xl bg-card border-l border-hair-strong shadow-lift h-full flex flex-col z-10 text-xs sm:rounded-l-[24px] overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-hair">
+              <div className="flex items-center gap-2.5">
+                <Search className="w-4 h-4 text-mute" />
+                <span className="font-serif-display text-2xl font-normal text-ink">
+                  Retrieval trace
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setRetrievalDrawerChunk(null)}
-                className="p-1 rounded text-[var(--subtle)] hover:text-[var(--fg)] cursor-pointer"
+                aria-label="Close retrieval trace"
+                className="grid size-8 place-items-center rounded-full text-faint hover:bg-sunk hover:text-ink cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-4 flex-1 overflow-y-auto space-y-4">
-              <div className="p-3 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] space-y-1 font-mono text-[11px]">
-                <div className="flex justify-between text-[var(--subtle)]">
+            <div className="p-6 flex-1 overflow-y-auto space-y-5">
+              <div className="rounded-[16px] bg-sunk/60 border border-hair p-4 space-y-1.5 font-mono-numbers text-xs">
+                <div className="flex justify-between text-mute">
                   <span>Latency: {retrievalDrawerChunk.latencyMs}ms</span>
                   <span>Tokens: {retrievalDrawerChunk.tokens}</span>
                 </div>
-                <div className="text-[var(--fg)]">
-                  Pipeline: {activeConfig.chat_model} · {activeConfig.retrieval_mode}
+                <div className="text-ink">
+                  Pipeline: {activeConfig.chat_model} · {activeConfig.retrieval_mode} · top_k={activeConfig.top_k}
                 </div>
               </div>
 
-              <div>
-                <span className="text-[10px] font-semibold text-[var(--subtle)] uppercase tracking-wider block mb-2">
-                  All Retrieved Chunks with Fusion Scores
+              <div className="space-y-2.5">
+                <span className="text-xs font-medium text-mute block">
+                  Retrieved chunks & fusion scores
                 </span>
-                <div className="space-y-3">
+                <div className="rounded-[18px] border border-hair bg-card overflow-hidden divide-y divide-hair">
                   {retrievalDrawerChunk.retrievedChunks?.map((chunk, idx) => (
-                    <div
-                      key={chunk.id}
-                      className="p-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] space-y-2"
-                    >
-                      <div className="flex items-center justify-between font-mono text-[10px]">
-                        <span className="font-semibold text-[var(--fg)]">
-                          Rank #{idx + 1} · {chunk.docName} (p. {chunk.page})
+                    <div key={chunk.id} className="p-4 space-y-2">
+                      <div className="flex items-center justify-between font-mono-numbers text-xs">
+                        <span className="font-medium text-ink">
+                          #{idx + 1} · {chunk.docName} (p. {chunk.page})
                         </span>
-                        <span className="text-[var(--accent)]">
-                          Fusion Score: {(chunk.score * 100).toFixed(1)}%
+                        <span className="px-2 py-0.5 rounded-full bg-sunk border border-hair text-ink">
+                          {(chunk.score * 100).toFixed(1)}%
                         </span>
                       </div>
-                      <p className="text-[11px] text-[var(--muted)] font-sans">
+                      <p className="text-xs leading-relaxed text-mute">
                         {chunk.text}
                       </p>
-                      <div className="flex items-center gap-2 text-[10px] font-mono text-[var(--subtle)] pt-1 border-t border-[var(--border)]/50">
-                        <span>Type: {chunk.retrievalType}</span>
-                        <span>•</span>
-                        <span>Cited: {chunk.isCited ? "Yes" : "No"}</span>
+                      <div className="flex items-center gap-2 text-[11px] font-mono-numbers text-faint">
+                        <span className="capitalize">{chunk.retrievalType}</span>
+                        <span>·</span>
+                        <span>{chunk.isCited ? "Cited in answer" : "Uncited"}</span>
                       </div>
                     </div>
                   ))}
@@ -711,11 +827,11 @@ function GroundedChatContent() {
               </div>
             </div>
 
-            <div className="p-4 border-t border-[var(--border)] bg-[var(--surface-2)] flex justify-end">
+            <div className="px-6 py-4 border-t border-hair bg-sunk/50 flex justify-end">
               <button
                 type="button"
                 onClick={() => setRetrievalDrawerChunk(null)}
-                className="px-4 py-1.5 rounded-lg bg-[var(--accent)] text-white font-medium cursor-pointer"
+                className="inline-flex h-9 items-center px-5 rounded-full bg-ink text-paper text-xs font-medium cursor-pointer hover:opacity-90 transition-opacity"
               >
                 Done
               </button>
@@ -729,7 +845,7 @@ function GroundedChatContent() {
 
 export default function GroundedChatPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-xs text-[var(--muted)]">Loading grounded chat...</div>}>
+    <Suspense fallback={<div className="p-8 text-xs text-mute">Loading grounded chat…</div>}>
       <GroundedChatContent />
     </Suspense>
   );
