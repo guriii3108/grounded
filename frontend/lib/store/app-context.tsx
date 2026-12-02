@@ -63,7 +63,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [testSets, setTestSets] = useState<TestSet[]>(initialTestSets);
   const [evalRuns, setEvalRuns] = useState<EvalRun[]>(initialEvalRuns);
   const [activeJobs, setActiveJobs] = useState<BackgroundJob[]>(initialActiveJobs);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">("light");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
@@ -72,6 +72,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     embedding: "openai/text-embedding-3-small",
     judge: "anthropic/claude-3-7-sonnet",
   });
+
+  // Restore persisted theme on mount without hydration mismatch
+  useEffect(() => {
+    let raf = 0;
+    try {
+      const saved = window.localStorage.getItem("grounded-theme");
+      if (saved === "dark" || saved === "light") {
+        raf = window.requestAnimationFrame(() => setTheme(saved));
+      }
+    } catch {
+      /* storage unavailable */
+    }
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, []);
 
   // Theme synchronization with html class
   useEffect(() => {
@@ -109,7 +125,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const toggleTheme = () => {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      try {
+        window.localStorage.setItem("grounded-theme", next);
+      } catch {
+        /* storage unavailable */
+      }
+      return next;
+    });
   };
 
   const addCollection = (name: string, description: string, embeddingModel: string) => {

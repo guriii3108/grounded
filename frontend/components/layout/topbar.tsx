@@ -39,7 +39,7 @@ export function Topbar() {
       } else if (seg === "test-sets") {
         crumbs.push({ label: "Test sets", href: "/evals" });
       } else if (seg === "compare") {
-        crumbs.push({ label: "A/B compare", href: "/compare" });
+        crumbs.push({ label: "Compare", href: "/compare" });
       } else if (seg === "settings") {
         crumbs.push({ label: "Settings", href: "/settings" });
       }
@@ -51,23 +51,19 @@ export function Topbar() {
   const breadcrumbs = getBreadcrumbs();
 
   return (
-    <header className="h-13 px-4 border-b border-[var(--line)] bg-[var(--surface)] flex items-center justify-between gap-4 shrink-0 sticky top-0 z-20">
+    <header className="h-14 px-5 sm:px-8 border-b border-hair bg-paper/85 backdrop-blur-xl flex items-center justify-between gap-4 shrink-0 sticky top-0 z-20">
       {/* Breadcrumb */}
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-[var(--muted)] min-w-0">
+      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-mute min-w-0">
         {breadcrumbs.map((crumb, idx) => (
           <React.Fragment key={crumb.href}>
-            {idx > 0 && (
-              <ChevronRight className="w-3 h-3 text-[var(--subtle)] shrink-0" />
-            )}
+            {idx > 0 && <ChevronRight className="w-3 h-3 text-faint shrink-0" />}
             {idx === breadcrumbs.length - 1 ? (
-              <span className="font-semibold text-[var(--ink)] truncate max-w-xs">
-                {crumb.label}
-              </span>
+              <span className="font-medium text-ink truncate max-w-xs">{crumb.label}</span>
             ) : (
               <button
                 type="button"
                 onClick={() => router.push(crumb.href)}
-                className="hover:text-[var(--ink)] truncate transition-colors cursor-pointer"
+                className="hover:text-ink truncate transition-colors cursor-pointer"
               >
                 {crumb.label}
               </button>
@@ -77,17 +73,17 @@ export function Topbar() {
       </nav>
 
       {/* ⌘K search trigger */}
-      <div className="flex-1 max-w-sm hidden md:flex items-center justify-center">
+      <div className="flex-1 max-w-xs hidden md:flex items-center justify-center">
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] hover:border-[var(--line-strong)] text-xs text-[var(--subtle)] transition-all cursor-pointer shadow-xs"
+          className="w-full h-9 flex items-center justify-between px-3.5 rounded-full border border-hair bg-card hover:border-hair-strong text-xs text-mute transition-colors cursor-pointer"
         >
-          <div className="flex items-center gap-2">
-            <Search className="w-3.5 h-3.5 text-[var(--muted)]" />
-            <span className="text-[var(--muted)]">Quick search…</span>
-          </div>
-          <kbd className="px-1.5 py-0.5 rounded border border-[var(--line-strong)] bg-[var(--surface)] font-mono-numbers text-[10px] text-[var(--muted)]">
+          <span className="flex items-center gap-2">
+            <Search className="w-3.5 h-3.5 text-faint" />
+            <span>Search workspace…</span>
+          </span>
+          <kbd className="px-1.5 py-0.5 rounded-full border border-hair bg-sunk font-mono-numbers text-[10px] text-mute">
             ⌘K
           </kbd>
         </button>
@@ -100,14 +96,11 @@ export function Topbar() {
         <button
           type="button"
           onClick={toggleTheme}
-          title={`Switch to ${theme === "dark" ? "Light" : "Dark"} mode`}
-          className="p-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] hover:bg-[var(--surface)] text-[var(--muted)] hover:text-[var(--ink)] transition-colors cursor-pointer"
+          aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+          title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+          className="grid size-9 place-items-center rounded-full border border-hair bg-card hover:bg-sunk text-mute hover:text-ink transition-colors cursor-pointer"
         >
-          {theme === "dark" ? (
-            <Sun className="w-4 h-4 text-[var(--warning)]" />
-          ) : (
-            <Moon className="w-4 h-4 text-[var(--muted)]" />
-          )}
+          {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
         </button>
       </div>
     </header>

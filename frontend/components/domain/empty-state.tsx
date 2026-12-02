@@ -2,12 +2,13 @@
 
 import React from "react";
 import { cn } from "../../lib/utils";
-import { Mascot, MascotName } from "../ui/mascot";
+import { Mascot, MascotName, MascotPose } from "../ui/mascot";
 import { LucideIcon } from "lucide-react";
 
 interface EmptyStateProps {
   icon?: LucideIcon;
   mascot?: MascotName;
+  pose?: MascotPose;
   title: string;
   description: string;
   action?: {
@@ -25,6 +26,7 @@ interface EmptyStateProps {
 export function EmptyState({
   icon: Icon,
   mascot,
+  pose = "idle",
   title,
   description,
   action,
@@ -34,22 +36,24 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center text-center p-8 sm:p-12 border border-dashed border-[var(--line)] rounded-xl bg-[var(--surface)]/40 max-w-lg mx-auto my-8",
+        "flex flex-col items-center justify-center text-center px-6 py-12 sm:p-14 border border-hair rounded-[22px] bg-card shadow-soft max-w-xl mx-auto my-8",
         className
       )}
     >
       {mascot ? (
         <div className="mb-4">
-          <Mascot name={mascot} pose="idle" size={80} />
+          <Mascot name={mascot} pose={pose} size={96} />
         </div>
       ) : Icon ? (
-        <div className="w-12 h-12 rounded-lg bg-[var(--surface-2)] border border-[var(--line)] flex items-center justify-center mb-4 text-[var(--muted)]">
-          <Icon className="w-6 h-6" />
+        <div className="w-12 h-12 rounded-full bg-sunk border border-hair flex items-center justify-center mb-4 text-mute">
+          <Icon className="w-5 h-5" />
         </div>
       ) : null}
 
-      <h3 className="font-semibold text-lg text-[var(--ink)] mb-1.5 tracking-tight">{title}</h3>
-      <p className="text-xs text-[var(--muted)] leading-relaxed max-w-sm mb-6">{description}</p>
+      <h3 className="font-serif-display text-3xl text-ink mb-2 tracking-[-0.02em] font-normal">
+        {title}
+      </h3>
+      <p className="text-sm text-mute leading-relaxed max-w-sm mb-7">{description}</p>
 
       {(action || secondaryAction) && (
         <div className="flex flex-wrap items-center justify-center gap-3">
@@ -57,7 +61,7 @@ export function EmptyState({
             <button
               type="button"
               onClick={action.onClick}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[var(--ink)] hover:opacity-90 text-[var(--surface)] text-xs font-medium cursor-pointer transition-all shadow-xs"
+              className="inline-flex h-10 items-center gap-2 px-5 rounded-full bg-ink text-paper text-xs font-medium cursor-pointer transition-opacity hover:opacity-90"
             >
               {action.icon && <action.icon className="w-3.5 h-3.5" />}
               <span>{action.label}</span>
@@ -68,7 +72,7 @@ export function EmptyState({
             <button
               type="button"
               onClick={secondaryAction.onClick}
-              className="px-4 py-2 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] hover:bg-[var(--surface)] text-[var(--ink)] text-xs font-medium cursor-pointer transition-colors"
+              className="inline-flex h-10 items-center px-5 rounded-full border border-hair-strong bg-card hover:bg-sunk text-ink text-xs font-medium cursor-pointer transition-colors"
             >
               {secondaryAction.label}
             </button>
