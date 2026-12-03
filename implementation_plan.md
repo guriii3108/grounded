@@ -173,21 +173,21 @@ Every table maps directly to `frontend/lib/types.ts` so UI wiring requires zero 
 ### Phase 4 — Hybrid Retrieval & Grounded SSE Chat
 **Goal:** Real vector, keyword, and RRF hybrid search + streamed cited answers with conversation persistence.
 
-- [ ] Implement `backend/app/services/retrieval.py`:
-  - Vector search (`pgvector` cosine similarity filtered by `index_id` & `score_threshold`)
+- [x] Implement `backend/app/services/retrieval.py`:
+  - Vector search (`pgvector` cosine similarity filtered by `index_id` & `score_threshold`, with portable Python cosine fallback for SQLite tests)
   - Keyword search (`websearch_to_tsquery` + `ts_rank_cd` on `chunks.tsv`)
   - Hybrid search via **Reciprocal Rank Fusion (RRF)**: `score = sum(1 / (60 + rank))`
-- [ ] Implement `backend/app/services/chat.py`:
+- [x] Implement `backend/app/services/chat.py`:
   - Grounded system prompt templates (`Grounded-Strict-v1`, `Grounded-Concise-v1`) injecting numbered chunks `[1]..[k]`
   - Strict instruction to reply *"not found in the documents"* when context is insufficient
   - Parse inline `[n]` citations from streamed/completed text and flag `is_cited` on `RetrievedChunk`
-- [ ] Build `/api/collections/{id}/chat` (`POST` returning `text/event-stream` SSE events: `chunks`, `token`, `done`, `error`)
-- [ ] Build `/api/collections/{id}/conversations` (`GET`, `DELETE`) & `/api/pipeline-configs` (`GET`, `POST`)
+- [x] Build `/api/collections/{id}/chat` (`POST` returning `text/event-stream` SSE events: `meta`, `token`, `done`, `error`)
+- [x] Build `/api/collections/{id}/conversations` (`GET`, `DELETE`) & `/api/pipeline-configs` (`GET`, `POST`)
 
 **Phase 4 Exit Gate:**
-- [ ] Unit tests for RRF fusion (`test_rrf.py`) and citation parsing pass
-- [ ] Retrieval benchmark sanity check: query against ingested doc returns expected chunk in top-`k`
-- [ ] SSE chat stream emits chunks, streamed tokens, and final persisted message with `[1]` citations
+- [x] Unit tests for RRF fusion (`test_rrf.py`) and citation parsing pass
+- [x] Retrieval benchmark sanity check: query against ingested doc returns expected chunk in top-`k` (`test_chat_api.py`)
+- [x] SSE chat stream emits chunks, streamed tokens, and final persisted message with `[1]` citations (`31 passed`, `ruff` & `mypy` clean)
 
 ---
 
