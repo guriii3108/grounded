@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useApp } from "../../lib/store/app-context";
 import { ConfigDiff } from "../../components/domain/config-diff";
 import { DeltaBar } from "../../components/ui/delta-bar";
+import { Portal } from "../../components/ui/portal";
 import { formatDuration, formatCost } from "../../lib/format";
 import { EvalResult } from "../../lib/types";
 import {
@@ -425,13 +426,14 @@ function CompareContent() {
 
       {/* 5. Side-by-Side Drill-In Drawer */}
       {selectedPair && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
-          <div
-            className="fixed inset-0"
-            onClick={() => setSelectedPair(null)}
-          />
+        <Portal>
+          <div className="fixed inset-0 z-50 flex justify-end p-2.5 sm:p-4 animate-in fade-in duration-150">
+            <div
+              className="fixed inset-0 bg-black/20 dark:bg-black/55 backdrop-blur-[3px]"
+              onClick={() => setSelectedPair(null)}
+            />
 
-          <div className="relative w-full max-w-4xl bg-[var(--surface)] border-l border-[var(--line-strong)] shadow-2xl h-full flex flex-col z-10 text-xs">
+            <div className="relative w-full max-w-4xl rounded-[24px] bg-card border border-hair-strong shadow-lift h-full flex flex-col z-10 text-xs overflow-hidden">
             <div className="flex items-center justify-between p-5 border-b border-[var(--line)] shrink-0">
               <div>
                 <span className="font-bold text-sm text-[var(--ink)]">
@@ -531,6 +533,7 @@ function CompareContent() {
             </div>
           </div>
         </div>
+        </Portal>
       )}
     </div>
   );

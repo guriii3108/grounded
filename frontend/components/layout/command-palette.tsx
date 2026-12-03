@@ -177,7 +177,7 @@ export function CommandPalette() {
             animate={{ opacity: 1 }}
             exit={reduceMotion ? undefined : { opacity: 0 }}
             transition={{ duration: 0.14 }}
-            className="fixed inset-0 bg-black/45 backdrop-blur-md"
+            className="fixed inset-0 bg-black/20 dark:bg-black/55 backdrop-blur-[3px]"
             onClick={closePalette}
           />
 

@@ -115,8 +115,11 @@
   dialog::backdrop {
     overflow: hidden;
     overscroll-behavior: contain;
+    background: rgba(10, 10, 10, 0.22);
+    backdrop-filter: blur(3px);
+  }
+  html.dark dialog::backdrop {
     background: rgba(0, 0, 0, 0.55);
-    backdrop-filter: blur(6px);
   }
 
   :focus-visible {
@@ -173,9 +176,9 @@
 /* ─── App animations (kept for existing components) ─────────────────────── */
 @keyframes page-enter {
   from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: translateY(0); }
+  to   { opacity: 1; transform: none; }
 }
-.page-enter { animation: page-enter 0.2s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.page-enter { animation: page-enter 0.2s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 .animate-in { animation: fade-in 0.2s ease-out both; }

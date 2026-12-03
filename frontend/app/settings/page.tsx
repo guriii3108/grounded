@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useApp } from "../../lib/store/app-context";
 import { StatusPill } from "../../components/ui/status-pill";
 import { Mascot } from "../../components/ui/mascot";
+import { Portal } from "../../components/ui/portal";
 import { ProviderType } from "../../lib/types";
 import {
   Activity,
@@ -821,22 +822,23 @@ export default function SettingsPage() {
       </AnimatePresence>
 
       {/* ── Floating Editorial Side Sheet: Connect Provider ─────── */}
-      <AnimatePresence>
-        {isAddProviderOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="connect-provider-title"
-            className="fixed inset-0 z-50 flex justify-end p-2.5 sm:p-4"
-          >
-            <motion.div
-              initial={reduceMotion ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={reduceMotion ? undefined : { opacity: 0 }}
-              transition={{ duration: 0.18 }}
-              className="fixed inset-0 bg-black/40 backdrop-blur-md"
-              onClick={() => setIsAddProviderOpen(false)}
-            />
+      <Portal>
+        <AnimatePresence>
+          {isAddProviderOpen && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="connect-provider-title"
+              className="fixed inset-0 z-50 flex justify-end p-2.5 sm:p-4"
+            >
+              <motion.div
+                initial={reduceMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={reduceMotion ? undefined : { opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                className="fixed inset-0 bg-black/20 dark:bg-black/55 backdrop-blur-[3px]"
+                onClick={() => setIsAddProviderOpen(false)}
+              />
 
             <motion.aside
               initial={reduceMotion ? false : { x: 48, opacity: 0, scale: 0.985 }}
@@ -1133,8 +1135,9 @@ export default function SettingsPage() {
               </form>
             </motion.aside>
           </div>
-        )}
-      </AnimatePresence>
+          )}
+        </AnimatePresence>
+      </Portal>
     </div>
   );
 }

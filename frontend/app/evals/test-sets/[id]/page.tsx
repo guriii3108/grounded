@@ -3,6 +3,7 @@
 import React, { useState, Suspense } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useApp } from "../../../../lib/store/app-context";
+import { Portal } from "../../../../components/ui/portal";
 import { TestCase } from "../../../../lib/types";
 import {
   ArrowLeft,
@@ -183,9 +184,10 @@ function TestSetDetailContent() {
 
       {/* Add Test Case Modal */}
       {isAddOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="fixed inset-0" onClick={() => setIsAddOpen(false)} />
-          <div className="relative w-full max-w-lg rounded-xl bg-[var(--surface)] border border-[var(--line-strong)] p-5 z-10 text-xs space-y-4">
+        <Portal>
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+            <div className="fixed inset-0 bg-black/20 dark:bg-black/55 backdrop-blur-[3px]" onClick={() => setIsAddOpen(false)} />
+            <div className="relative w-full max-w-lg rounded-[24px] bg-card border border-hair-strong shadow-lift p-6 z-10 text-xs space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-[var(--line)]">
               <span className="font-semibold text-sm text-[var(--ink)]">
                 Add Benchmark Test Case
@@ -284,13 +286,15 @@ function TestSetDetailContent() {
             </form>
           </div>
         </div>
+        </Portal>
       )}
 
       {/* Generate Cases Modal */}
       {isGenerateOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="fixed inset-0" onClick={() => setIsGenerateOpen(false)} />
-          <div className="relative w-full max-w-md rounded-xl bg-[var(--surface)] border border-[var(--line-strong)] p-5 z-10 text-xs space-y-4">
+        <Portal>
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+            <div className="fixed inset-0 bg-black/20 dark:bg-black/55 backdrop-blur-[3px]" onClick={() => setIsGenerateOpen(false)} />
+            <div className="relative w-full max-w-md rounded-[24px] bg-card border border-hair-strong shadow-lift p-6 z-10 text-xs space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-[var(--line)]">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[var(--accent)]" />
@@ -355,13 +359,15 @@ function TestSetDetailContent() {
             </div>
           </div>
         </div>
+        </Portal>
       )}
 
       {/* Review Generated Cases Modal */}
       {isReviewOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="fixed inset-0" onClick={() => setIsReviewOpen(false)} />
-          <div className="relative w-full max-w-2xl rounded-xl bg-[var(--surface)] border border-[var(--line-strong)] p-5 z-10 text-xs space-y-4 max-h-[85vh] flex flex-col">
+        <Portal>
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+            <div className="fixed inset-0 bg-black/20 dark:bg-black/55 backdrop-blur-[3px]" onClick={() => setIsReviewOpen(false)} />
+            <div className="relative w-full max-w-2xl rounded-[24px] bg-card border border-hair-strong shadow-lift p-6 z-10 text-xs space-y-4 max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between pb-2 border-b border-[var(--line)] shrink-0">
               <span className="font-semibold text-sm text-[var(--ink)]">
                 Review Generated Test Cases
@@ -422,6 +428,7 @@ function TestSetDetailContent() {
             </div>
           </div>
         </div>
+        </Portal>
       )}
     </div>
   );

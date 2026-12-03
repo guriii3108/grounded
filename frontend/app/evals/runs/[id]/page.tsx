@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useApp } from "../../../../lib/store/app-context";
 import { MetricValue } from "../../../../components/ui/metric-value";
 import { StatusPill } from "../../../../components/ui/status-pill";
+import { Portal } from "../../../../components/ui/portal";
 import { Mascot } from "../../../../components/ui/mascot";
 import { ConfigTags } from "../../../../components/domain/config-tags";
 import { ChunkView } from "../../../../components/domain/chunk-view";
@@ -306,13 +307,14 @@ function RunDetailContent() {
 
       {/* Per-Question Drill-in Drawer */}
       {selectedResult && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
-          <div
-            className="fixed inset-0"
-            onClick={() => setSelectedResult(null)}
-          />
+        <Portal>
+          <div className="fixed inset-0 z-50 flex justify-end p-2.5 sm:p-4 animate-in fade-in duration-150">
+            <div
+              className="fixed inset-0 bg-black/20 dark:bg-black/55 backdrop-blur-[3px]"
+              onClick={() => setSelectedResult(null)}
+            />
 
-          <div className="relative w-full max-w-2xl bg-[var(--surface)] border-l border-[var(--line-strong)] shadow-2xl h-full flex flex-col z-10 text-xs">
+            <div className="relative w-full max-w-2xl rounded-[24px] bg-card border border-hair-strong shadow-lift h-full flex flex-col z-10 text-xs overflow-hidden">
             <div className="flex items-center justify-between p-5 border-b border-[var(--line)]">
               <span className="font-bold text-sm text-[var(--ink)]">
                 Question Benchmark Drill-in
@@ -406,6 +408,7 @@ function RunDetailContent() {
             </div>
           </div>
         </div>
+        </Portal>
       )}
     </div>
   );

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useApp } from "../../lib/store/app-context";
 import { StatusPill } from "../../components/ui/status-pill";
+import { Portal } from "../../components/ui/portal";
 import { formatRelativeTime } from "../../lib/format";
 import {
   Layers,
@@ -231,13 +232,14 @@ export default function EvalsPage() {
 
       {/* New Eval Run Sheet */}
       {isNewRunOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex justify-end animate-in fade-in duration-150">
-          <div
-            className="fixed inset-0"
-            onClick={() => setIsNewRunOpen(false)}
-          />
+        <Portal>
+          <div className="fixed inset-0 z-50 flex justify-end p-2.5 sm:p-4 animate-in fade-in duration-150">
+            <div
+              className="fixed inset-0 bg-black/20 dark:bg-black/55 backdrop-blur-[3px]"
+              onClick={() => setIsNewRunOpen(false)}
+            />
 
-          <div className="relative w-full max-w-lg bg-[var(--surface)] border-l border-[var(--line-strong)] shadow-2xl h-full flex flex-col z-10 text-xs">
+            <div className="relative w-full max-w-lg rounded-[24px] bg-card border border-hair-strong shadow-lift h-full flex flex-col z-10 text-xs overflow-hidden">
             <div className="flex items-center justify-between p-4 border-b border-[var(--line)]">
               <span className="font-bold text-sm text-[var(--ink)]">
                 Launch Evaluation Run
@@ -358,6 +360,7 @@ export default function EvalsPage() {
             </form>
           </div>
         </div>
+        </Portal>
       )}
     </div>
   );

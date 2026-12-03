@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { useApp } from "../../../lib/store/app-context";
 import { StatusPill } from "../../../components/ui/status-pill";
 import { Mascot } from "../../../components/ui/mascot";
+import { Portal } from "../../../components/ui/portal";
 import { formatRelativeTime } from "../../../lib/format";
 import {
   AlertTriangle,
@@ -487,13 +488,14 @@ function CollectionDetailContent() {
 
       {/* ── Failed Document Drawer (Sheet) ──────────────────────── */}
       {selectedFailedDoc && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex justify-end animate-in fade-in duration-150">
-          <div
-            className="fixed inset-0"
-            onClick={() => setSelectedFailedDoc(null)}
-          />
+        <Portal>
+          <div className="fixed inset-0 z-50 flex justify-end p-2.5 sm:p-4 animate-in fade-in duration-150">
+            <div
+              className="fixed inset-0 bg-black/20 dark:bg-black/55 backdrop-blur-[3px]"
+              onClick={() => setSelectedFailedDoc(null)}
+            />
 
-          <div className="relative w-full max-w-md bg-card border-l border-hair-strong shadow-lift h-full flex flex-col z-10 text-xs sm:rounded-l-[24px] overflow-hidden">
+            <div className="relative w-full max-w-md rounded-[24px] bg-card border border-hair-strong shadow-lift h-full flex flex-col z-10 text-xs overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-hair">
               <div className="flex items-center gap-2.5">
                 <AlertTriangle className="w-4 h-4 text-neg" />
@@ -558,6 +560,7 @@ function CollectionDetailContent() {
             </div>
           </div>
         </div>
+        </Portal>
       )}
 
       {/* ── Accessible Native Delete Confirmation Dialog ────────── */}

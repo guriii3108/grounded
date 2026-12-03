@@ -6,6 +6,7 @@ import { useApp } from "../../../../lib/store/app-context";
 import { CitationChip } from "../../../../components/domain/citation-chip";
 import { ChunkView } from "../../../../components/domain/chunk-view";
 import { ConfigTags } from "../../../../components/domain/config-tags";
+import { Portal } from "../../../../components/ui/portal";
 import { ChatMessage, PipelineConfig, RetrievedChunk } from "../../../../lib/types";
 import { formatDuration } from "../../../../lib/format";
 import {
@@ -763,13 +764,14 @@ function GroundedChatContent() {
 
       {/* ── Retrieval Inspector Drawer ──────────────────────────── */}
       {retrievalDrawerChunk && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex justify-end animate-in fade-in duration-150">
-          <div
-            className="fixed inset-0"
-            onClick={() => setRetrievalDrawerChunk(null)}
-          />
+        <Portal>
+          <div className="fixed inset-0 z-50 flex justify-end p-2.5 sm:p-4 animate-in fade-in duration-150">
+            <div
+              className="fixed inset-0 bg-black/20 dark:bg-black/55 backdrop-blur-[3px]"
+              onClick={() => setRetrievalDrawerChunk(null)}
+            />
 
-          <div className="relative w-full max-w-xl bg-card border-l border-hair-strong shadow-lift h-full flex flex-col z-10 text-xs sm:rounded-l-[24px] overflow-hidden">
+            <div className="relative w-full max-w-xl rounded-[24px] bg-card border border-hair-strong shadow-lift h-full flex flex-col z-10 text-xs overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-hair">
               <div className="flex items-center gap-2.5">
                 <Search className="w-4 h-4 text-mute" />
@@ -838,6 +840,7 @@ function GroundedChatContent() {
             </div>
           </div>
         </div>
+        </Portal>
       )}
     </div>
   );
