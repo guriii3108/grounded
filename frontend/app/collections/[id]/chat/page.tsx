@@ -11,6 +11,7 @@ import { Portal } from "../../../../components/ui/portal";
 import { Select } from "../../../../components/ui/select";
 import { ChatMessage, PipelineConfig, RetrievedChunk } from "../../../../lib/types";
 import { formatDuration } from "../../../../lib/format";
+import { buildProviderModels } from "../../../../lib/models";
 import {
   ArrowLeft,
   BookmarkPlus,
@@ -38,7 +39,7 @@ function GroundedChatContent() {
   const params = useParams();
   const router = useRouter();
   const collectionId = params.id as string;
-  const { collections, savePipelineConfig, backendConnected } = useApp();
+  const { collections, providers, modelRoles, savePipelineConfig, backendConnected } = useApp();
 
   const collection = collections.find((c) => c.id === collectionId);
 
@@ -48,14 +49,40 @@ function GroundedChatContent() {
     name: "Chat Runtime Config",
     chunk_size: 512,
     chunk_overlap: 64,
-    embedding_model: collection?.activeEmbeddingModel || "openai/text-embedding-3-small",
+    embedding_model: collection?.activeEmbeddingModel || modelRoles.embedding,
     retrieval_mode: "hybrid",
     top_k: 5,
-    score_threshold: 0.15,
-    chat_model: "openai/gpt-4o",
+    score_threshold: 0.0,
+    chat_model: modelRoles.chat || "openai/gpt-4o",
     temperature: 0.1,
     system_prompt_template: "Grounded-Strict-v1",
   });
+
+  const chatModelOptions = React.useMemo(() => {
+    const dynamic = buildProviderModels(providers)
+      .filter((m) => m.capabilities.includes("chat"))
+      .map((m) => ({
+        value: m.id,
+        label: `${m.providerName} · ${m.modelName}`,
+      }));
+    if (dynamic.length > 0) return dynamic;
+    return [
+      { value: "openai/gpt-4o", label: "OpenAI · GPT-4o (Omni)" },
+      { value: "openai/gpt-4o-mini", label: "OpenAI · GPT-4o Mini" },
+      { value: "anthropic/claude-3-7-sonnet", label: "Anthropic · Claude 3.7 Sonnet" },
+      { value: "anthropic/claude-3-5-haiku", label: "Anthropic · Claude 3.5 Haiku" },
+      { value: "ollama/llama3.3:70b", label: "Ollama · Llama 3.3 (70B)" },
+    ];
+  }, [providers]);
+
+  const resolvedChatModel = chatModelOptions.some((o) => o.value === activeConfig.chat_model)
+    ? activeConfig.chat_model
+    : chatModelOptions[0]?.value || activeConfig.chat_model;
+
+  const resolvedConfig: PipelineConfig = {
+    ...activeConfig,
+    chat_model: resolvedChatModel,
+  };
 
   const [isConfigOpen, setIsConfigOpen] = useState(false);
   const [sourcesPanelOpen, setSourcesPanelOpen] = useState(true);
@@ -239,7 +266,7 @@ function GroundedChatContent() {
               retrieval_mode: activeConfig.retrieval_mode,
               top_k: activeConfig.top_k,
               score_threshold: activeConfig.score_threshold,
-              chat_model: activeConfig.chat_model,
+              chat_model: resolvedConfig.chat_model,
               temperature: activeConfig.temperature,
               system_prompt_template: activeConfig.system_prompt_template,
             },
@@ -467,7 +494,7 @@ function GroundedChatContent() {
               {collection?.name || "Collection"}
             </span>
             <span className="text-faint hidden sm:inline">·</span>
-            <ConfigTags config={activeConfig} className="hidden sm:inline-flex" />
+            <ConfigTags config={resolvedConfig} className="hidden sm:inline-flex" />
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -542,17 +569,11 @@ function GroundedChatContent() {
                 <Select
                   id="chat-model-select"
                   mono
-                  value={activeConfig.chat_model}
+                  value={resolvedConfig.chat_model}
                   onChange={(val) =>
                     setActiveConfig((prev) => ({ ...prev, chat_model: val }))
                   }
-                  options={[
-                    { value: "openai/gpt-4o", label: "OpenAI · GPT-4o (Omni)" },
-                    { value: "openai/gpt-4o-mini", label: "OpenAI · GPT-4o Mini" },
-                    { value: "anthropic/claude-3-7-sonnet", label: "Anthropic · Claude 3.7 Sonnet" },
-                    { value: "anthropic/claude-3-5-haiku", label: "Anthropic · Claude 3.5 Haiku" },
-                    { value: "ollama/llama3.3:70b", label: "Ollama · Llama 3.3 (70B)" },
-                  ]}
+                  options={chatModelOptions}
                   className="h-9 rounded-[10px]"
                 />
               </div>
@@ -609,8 +630,8 @@ function GroundedChatContent() {
                   type="button"
                   onClick={async () => {
                     await savePipelineConfig({
-                      ...activeConfig,
-                      name: `Config ${activeConfig.chat_model.split("/")[1]}-${activeConfig.retrieval_mode}-k${activeConfig.top_k}`,
+                      ...resolvedConfig,
+                      name: `Config ${resolvedConfig.chat_model.split("/")[1]}-${resolvedConfig.retrieval_mode}-k${resolvedConfig.top_k}`,
                     });
                     setIsConfigOpen(false);
                   }}

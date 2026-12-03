@@ -19,6 +19,7 @@ interface SelectProps {
   id?: string;
   ariaLabel?: string;
   placeholder?: string;
+  emptyText?: string;
   variant?: "field" | "pill";
   prefix?: string;
   mono?: boolean;
@@ -36,6 +37,7 @@ export function Select({
   id,
   ariaLabel,
   placeholder = "Select…",
+  emptyText = "No options available",
   variant = "field",
   prefix,
   mono = false,
@@ -124,14 +126,12 @@ export function Select({
         e.preventDefault();
         setOpen(false);
         triggerRef.current?.focus();
-      } else if (e.key === "ArrowDown") {
+      } else if (e.key === "ArrowDown" && options.length > 0) {
         e.preventDefault();
-        setHighlightedIndex((prev) => (prev + 1) % Math.max(1, options.length));
-      } else if (e.key === "ArrowUp") {
+        setHighlightedIndex((prev) => (prev + 1) % options.length);
+      } else if (e.key === "ArrowUp" && options.length > 0) {
         e.preventDefault();
-        setHighlightedIndex((prev) =>
-          (prev - 1 + Math.max(1, options.length)) % Math.max(1, options.length)
-        );
+        setHighlightedIndex((prev) => (prev - 1 + options.length) % options.length);
       } else if (e.key === "Enter" && options[highlightedIndex]) {
         e.preventDefault();
         onChange(options[highlightedIndex].value);
@@ -229,12 +229,17 @@ export function Select({
                 menuClassName
               )}
             >
-              {options.map((option, idx) => {
+              {options.length === 0 ? (
+                <div className="px-3 py-2.5 text-xs text-faint text-center select-none">
+                  {emptyText}
+                </div>
+              ) : (
+                options.map((option, idx) => {
                 const isSelected = option.value === value;
                 const isHighlighted = idx === highlightedIndex;
                 return (
                   <button
-                    key={option.value}
+                    key={`${option.value}::${idx}`}
                     type="button"
                     role="option"
                     aria-selected={isSelected}
@@ -276,7 +281,8 @@ export function Select({
                     />
                   </button>
                 );
-              })}
+              })
+              )}
             </motion.div>
           )}
         </AnimatePresence>

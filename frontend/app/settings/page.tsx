@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useApp } from "../../lib/store/app-context";
 import { StatusPill } from "../../components/ui/status-pill";
@@ -8,6 +9,7 @@ import { Mascot } from "../../components/ui/mascot";
 import { Portal } from "../../components/ui/portal";
 import { Select } from "../../components/ui/select";
 import { Provider, ProviderType } from "../../lib/types";
+import { buildProviderModels } from "../../lib/models";
 import {
   Activity,
   AlertTriangle,
@@ -25,6 +27,7 @@ import {
   Scale,
   Server,
   ShieldCheck,
+  Trash2,
   X,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
@@ -126,25 +129,140 @@ const PROVIDER_ECOSYSTEMS: {
   },
 ];
 
-const COMPATIBLE_PRESETS = [
+const COMPATIBLE_PRESETS: {
+  label: string;
+  name: string;
+  url: string;
+  defaultModels?: Provider["models"];
+}[] = [
   { label: "Groq", name: "Groq Cloud", url: "https://api.groq.com/openai/v1" },
   { label: "OpenRouter", name: "OpenRouter", url: "https://openrouter.ai/api/v1" },
+  {
+    label: "Gemini",
+    name: "Google Gemini",
+    url: "https://generativelanguage.googleapis.com/v1beta/openai",
+    defaultModels: [
+      { id: "text-embedding-004", name: "Text Embedding 004 (768d)", capabilities: ["embedding"] },
+      { id: "gemini-embedding-001", name: "Gemini Embedding 001", capabilities: ["embedding"] },
+    ],
+  },
+  {
+    label: "Jina AI",
+    name: "Jina AI Embeddings",
+    url: "https://api.jina.ai/v1",
+    defaultModels: [
+      { id: "jina-embeddings-v3", name: "Jina Embeddings v3", capabilities: ["embedding"] },
+    ],
+  },
+  {
+    label: "Voyage AI",
+    name: "Voyage AI",
+    url: "https://api.voyageai.com/v1",
+    defaultModels: [
+      { id: "voyage-3-lite", name: "Voyage 3 Lite", capabilities: ["embedding"] },
+      { id: "voyage-3", name: "Voyage 3", capabilities: ["embedding"] },
+    ],
+  },
   { label: "vLLM", name: "vLLM Local", url: "http://localhost:8000/v1" },
   { label: "LM Studio", name: "LM Studio", url: "http://localhost:1234/v1" },
 ];
 
+const EMBEDDING_PROVIDER_PRESETS: {
+  id: string;
+  name: string;
+  type: ProviderType;
+  url: string;
+  badge: string;
+  description: string;
+  models: Provider["models"];
+}[] = [
+  {
+    id: "ollama-local",
+    name: "Ollama (Local)",
+    type: "ollama",
+    url: "http://localhost:11434",
+    badge: "Zero API key · Local",
+    description: "Run neural open-weights embeddings locally via Ollama (nomic-embed-text, bge-m3).",
+    models: [
+      { id: "nomic-embed-text", name: "nomic-embed-text", capabilities: ["embedding"] },
+      { id: "bge-m3", name: "bge-m3", capabilities: ["embedding"] },
+    ],
+  },
+  {
+    id: "gemini-embed",
+    name: "Google Gemini",
+    type: "openai-compatible",
+    url: "https://generativelanguage.googleapis.com/v1beta/openai",
+    badge: "Free tier · Cloud",
+    description: "Google text-embedding-004 & gemini-embedding-001 over the OpenAI-compatible endpoint.",
+    models: [
+      { id: "text-embedding-004", name: "Text Embedding 004 (768d)", capabilities: ["embedding"] },
+      { id: "gemini-embedding-001", name: "Gemini Embedding 001", capabilities: ["embedding"] },
+    ],
+  },
+  {
+    id: "openai-embed",
+    name: "OpenAI",
+    type: "openai",
+    url: "https://api.openai.com/v1",
+    badge: "Cloud API",
+    description: "Industry-standard dense embeddings: text-embedding-3-small (1536d) and 3-large.",
+    models: [
+      { id: "text-embedding-3-small", name: "text-embedding-3-small", capabilities: ["embedding"] },
+      { id: "text-embedding-3-large", name: "text-embedding-3-large", capabilities: ["embedding"] },
+    ],
+  },
+  {
+    id: "jina-embed",
+    name: "Jina AI",
+    type: "openai-compatible",
+    url: "https://api.jina.ai/v1",
+    badge: "8k ctx · Cloud",
+    description: "Multilingual long-context RAG embeddings via Jina Embeddings v3.",
+    models: [
+      { id: "jina-embeddings-v3", name: "Jina Embeddings v3", capabilities: ["embedding"] },
+    ],
+  },
+  {
+    id: "voyage-embed",
+    name: "Voyage AI",
+    type: "openai-compatible",
+    url: "https://api.voyageai.com/v1",
+    badge: "Retrieval tuned",
+    description: "Domain-tuned dense retrieval embeddings (voyage-3-lite, voyage-3).",
+    models: [
+      { id: "voyage-3-lite", name: "Voyage 3 Lite", capabilities: ["embedding"] },
+      { id: "voyage-3", name: "Voyage 3", capabilities: ["embedding"] },
+    ],
+  },
+];
+
 export default function SettingsPage() {
+  const searchParams = useSearchParams();
+  const initialTabParam = searchParams.get("tab");
   const reduceMotion = useReducedMotion();
   const {
     providers,
     addProvider,
+    addProviderModel,
     probeProvider,
+    deleteProvider,
     testProviderConnection,
     modelRoles,
     updateModelRoles,
   } = useApp();
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<"providers" | "models">("providers");
+  const [manualModelId, setManualModelId] = useState("");
+  const [manualModelCap, setManualModelCap] = useState<"chat" | "embedding" | "judge">("embedding");
+  const [embedTargetProviderId, setEmbedTargetProviderId] = useState("");
+  const [embedCustomModelId, setEmbedCustomModelId] = useState("");
+
+  const [activeTab, setActiveTab] = useState<"providers" | "embeddings" | "models">(
+    initialTabParam === "embeddings" || initialTabParam === "models"
+      ? initialTabParam
+      : "providers"
+  );
   const [isAddProviderOpen, setIsAddProviderOpen] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testingAll, setTestingAll] = useState(false);
@@ -199,7 +317,11 @@ export default function SettingsPage() {
       if (result.success) {
         setModalPingStatus("ok");
         if (result.models.length > 0) {
-          setProbedModels(result.models);
+          setProbedModels((prev) => {
+            const existing = prev ?? [];
+            const seen = new Set(result.models.map((m) => m.id));
+            return [...result.models, ...existing.filter((m) => !seen.has(m.id))];
+          });
         }
       } else {
         setModalPingStatus("error");
@@ -227,6 +349,15 @@ export default function SettingsPage() {
     setModalPingLatency(null);
     setModalPingError(null);
     setProbedModels(undefined);
+  };
+
+  const handleDeleteProvider = async (id: string) => {
+    setDeletingId(id);
+    try {
+      await deleteProvider(id);
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const handleTestConnection = async (id: string) => {
@@ -265,19 +396,47 @@ export default function SettingsPage() {
     modelRoles.judge.includes(modelRoles.chat.split("/")[1] || "nomatch");
 
   const allModels = useMemo(
-    () =>
-      providers.flatMap((p) =>
-        p.models.map((m) => ({
-          id: `${p.type}/${m.id}`,
-          provider: p.name,
-          providerStatus: p.status,
-          modelName: m.name,
-          capabilities: m.capabilities,
-          contextWindow: m.contextWindow,
-        }))
-      ),
+    () => [
+      ...buildProviderModels(providers).map((m) => ({
+        id: m.id,
+        provider: m.providerName,
+        providerStatus: m.providerStatus,
+        modelName: m.modelName,
+        capabilities: m.capabilities,
+        contextWindow: m.contextWindow,
+      })),
+      {
+        id: "local/grounded-local-384",
+        provider: "Builtin Local",
+        providerStatus: "connected" as const,
+        modelName: "grounded-local-384 (384d, zero-key)",
+        capabilities: ["embedding"] as ("chat" | "embedding" | "judge")[],
+        contextWindow: undefined,
+      },
+    ],
     [providers]
   );
+
+  const embeddingModels = useMemo(
+    () => allModels.filter((m) => m.capabilities.includes("embedding")),
+    [allModels]
+  );
+
+  const resolvedEmbedTargetProviderId = providers.some((p) => p.id === embedTargetProviderId)
+    ? embedTargetProviderId
+    : providers.find((p) => p.type !== "anthropic")?.id || providers[0]?.id || "";
+
+  const openEmbeddingPreset = (preset: (typeof EMBEDDING_PROVIDER_PRESETS)[number]) => {
+    setProviderType(preset.type);
+    setProviderName(preset.name);
+    setBaseUrl(preset.url);
+    setApiKey("");
+    setModalPingStatus("idle");
+    setModalPingLatency(null);
+    setModalPingError(null);
+    setProbedModels(preset.models);
+    setIsAddProviderOpen(true);
+  };
 
   const selectedChatModel = allModels.find((m) => m.id === modelRoles.chat);
   const selectedEmbedModel = allModels.find((m) => m.id === modelRoles.embedding);
@@ -344,6 +503,7 @@ export default function SettingsPage() {
         >
           {[
             { id: "providers" as const, label: "Configured providers", count: providers.length, icon: Server },
+            { id: "embeddings" as const, label: "Embedding models", count: embeddingModels.length, icon: Database },
             { id: "models" as const, label: "Model roles binding", icon: Cpu },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -509,6 +669,21 @@ export default function SettingsPage() {
                             <span>Test connection</span>
                           )}
                         </button>
+
+                        <button
+                          type="button"
+                          disabled={deletingId === p.id}
+                          onClick={() => void handleDeleteProvider(p.id)}
+                          title={`Remove ${p.name}`}
+                          aria-label={`Remove ${p.name}`}
+                          className="grid size-8 place-items-center rounded-full border border-hair text-faint hover:text-neg hover:border-neg/40 hover:bg-neg/5 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          {deletingId === p.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-3.5 h-3.5" />
+                          )}
+                        </button>
                       </div>
                     </div>
 
@@ -558,6 +733,50 @@ export default function SettingsPage() {
                                 </div>
                               ))}
                             </div>
+
+                            <form
+                              onSubmit={async (e) => {
+                                e.preventDefault();
+                                const trimmed = manualModelId.trim();
+                                if (!trimmed) return;
+                                await addProviderModel(p.id, {
+                                  id: trimmed,
+                                  name: trimmed,
+                                  capabilities:
+                                    manualModelCap === "embedding"
+                                      ? ["embedding"]
+                                      : ["chat", "judge"],
+                                });
+                                setManualModelId("");
+                              }}
+                              className="pt-2 flex flex-wrap items-center gap-2"
+                            >
+                              <input
+                                type="text"
+                                value={manualModelId}
+                                onChange={(e) => setManualModelId(e.target.value)}
+                                placeholder="Add custom model ID (e.g. text-embedding-3-small)…"
+                                className="flex-1 min-w-[200px] h-8 px-3 rounded-full border border-hair bg-card text-xs text-ink font-mono-numbers placeholder:text-faint outline-none focus:border-ink"
+                              />
+                              <Select
+                                value={manualModelCap}
+                                onChange={(v) =>
+                                  setManualModelCap(v as "chat" | "embedding" | "judge")
+                                }
+                                options={[
+                                  { value: "embedding", label: "Embedding" },
+                                  { value: "chat", label: "Chat & Judge" },
+                                ]}
+                                className="w-36 h-8 rounded-full bg-card"
+                              />
+                              <button
+                                type="submit"
+                                className="inline-flex h-8 items-center gap-1 px-3.5 rounded-full bg-ink text-paper text-xs font-medium cursor-pointer hover:opacity-90 transition-opacity"
+                              >
+                                <Plus className="w-3 h-3" />
+                                <span>Add model</span>
+                              </button>
+                            </form>
                           </div>
                         </motion.div>
                       )}
@@ -565,6 +784,204 @@ export default function SettingsPage() {
                   </motion.div>
                 );
               })}
+            </div>
+          </motion.section>
+        ) : activeTab === "embeddings" ? (
+          /* ── Embedding Models Section ────────────────────────── */
+          <motion.section
+            key="tab-embeddings"
+            initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduceMotion ? undefined : { opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease }}
+            className="space-y-6"
+          >
+            {/* Active Default Embedder Banner */}
+            <div className="rounded-[22px] border border-hair bg-card shadow-soft p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <span className="text-[11px] uppercase tracking-wider font-mono-numbers text-faint">
+                  Active default embedding model
+                </span>
+                <p className="font-serif-display text-2xl text-ink leading-tight">
+                  {selectedEmbedModel
+                    ? `${selectedEmbedModel.provider} · ${selectedEmbedModel.modelName}`
+                    : modelRoles.embedding}
+                </p>
+                <p className="text-xs text-mute font-mono-numbers">{modelRoles.embedding}</p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <span className="px-3 py-1 rounded-full text-[11px] font-mono-numbers border border-hair bg-sunk/70 text-mute">
+                  {modelRoles.embedding.startsWith("local/grounded-local")
+                    ? "384d feature hash · zero-key"
+                    : modelRoles.embedding.startsWith("local/")
+                    ? "384d local neural ONNX"
+                    : "Neural API embeddings"}
+                </span>
+                {savedRole === "embedding" && (
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[var(--positive-subtle)] text-pos text-xs font-medium">
+                    <Check className="w-3 h-3" /> Default updated
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Available Embedding Models Catalog */}
+            <div className="rounded-[22px] border border-hair bg-card shadow-soft overflow-hidden">
+              <div className="px-6 py-4 border-b border-hair flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-serif-display text-2xl font-normal text-ink">
+                    Available embedding models
+                  </h2>
+                  <p className="text-xs text-mute mt-0.5">
+                    Select the default model used for new collections and hybrid query retrieval.
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full text-[11px] font-mono-numbers bg-sunk/80 border border-hair text-mute">
+                  {embeddingModels.length} available
+                </span>
+              </div>
+
+              <div className="divide-y divide-hair">
+                {embeddingModels.map((m) => {
+                  const isActive = modelRoles.embedding === m.id;
+                  const isLocalHash = m.id === "local/grounded-local-384";
+                  return (
+                    <div
+                      key={m.id}
+                      className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-sunk/30 transition-colors"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium text-sm text-ink">{m.modelName}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono-numbers border border-hair bg-sunk/70 text-mute">
+                            {m.provider}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono-numbers border border-hair bg-card text-faint">
+                            {isLocalHash ? "Built-in · Lexical Hash 384d" : "Neural Embedding"}
+                          </span>
+                        </div>
+                        <p className="font-mono-numbers text-xs text-faint truncate">{m.id}</p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isActive ? (
+                          <span className="inline-flex h-8 items-center gap-1.5 px-3.5 rounded-full bg-[var(--positive-subtle)] text-pos text-xs font-medium">
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Active default</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleRoleUpdate("embedding", m.id)}
+                            className="inline-flex h-8 items-center px-3.5 rounded-full border border-hair-strong bg-card hover:bg-ink hover:text-paper hover:border-ink text-ink text-xs font-medium transition-colors cursor-pointer"
+                          >
+                            Set as default
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {providers.length > 0 && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const trimmed = embedCustomModelId.trim();
+                    if (!trimmed || !resolvedEmbedTargetProviderId) return;
+                    await addProviderModel(resolvedEmbedTargetProviderId, {
+                      id: trimmed,
+                      name: trimmed,
+                      capabilities: ["embedding"],
+                    });
+                    setEmbedCustomModelId("");
+                  }}
+                  className="px-6 py-4 bg-sunk/35 border-t border-hair flex flex-wrap items-center gap-2.5"
+                >
+                  <Select
+                    ariaLabel="Target provider for custom embedding model"
+                    value={resolvedEmbedTargetProviderId}
+                    onChange={setEmbedTargetProviderId}
+                    options={providers.map((p) => ({
+                      value: p.id,
+                      label: p.name,
+                      hint: p.type,
+                    }))}
+                    className="w-44 h-9 rounded-full bg-card"
+                  />
+                  <input
+                    type="text"
+                    value={embedCustomModelId}
+                    onChange={(e) => setEmbedCustomModelId(e.target.value)}
+                    placeholder="Register embedding model ID (e.g. nomic-embed-text, text-embedding-3-small)…"
+                    className="flex-1 min-w-[220px] h-9 px-3.5 rounded-full border border-hair bg-card text-xs text-ink font-mono-numbers placeholder:text-faint outline-none focus:border-ink"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex h-9 items-center gap-1.5 px-4 rounded-full bg-ink text-paper text-xs font-medium cursor-pointer hover:opacity-90 transition-opacity"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add embedding model</span>
+                  </button>
+                </form>
+              )}
+            </div>
+
+            {/* Dedicated Embedding Provider Presets */}
+            <div className="space-y-3">
+              <div>
+                <h2 className="font-serif-display text-2xl font-normal text-ink">
+                  Add neural embedding providers
+                </h2>
+                <p className="text-xs text-mute mt-1">
+                  Inference-only providers like Groq and Anthropic don&apos;t host embeddings endpoints—pair them with Builtin Local or connect any dense embedding provider below.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {EMBEDDING_PROVIDER_PRESETS.map((preset) => (
+                  <div
+                    key={preset.id}
+                    className="rounded-[20px] border border-hair bg-card p-5 shadow-soft flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <span className="grid size-8 place-items-center rounded-[10px] bg-sunk border border-hair text-ink shrink-0">
+                            <ProviderLogo type={preset.type} className="w-4 h-4" />
+                          </span>
+                          <span className="font-medium text-sm text-ink">{preset.name}</span>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono-numbers bg-sunk border border-hair text-mute shrink-0">
+                          {preset.badge}
+                        </span>
+                      </div>
+                      <p className="text-xs text-mute leading-relaxed">{preset.description}</p>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {preset.models.map((m) => (
+                          <span
+                            key={m.id}
+                            className="px-2 py-0.5 rounded-full text-[10px] font-mono-numbers bg-sunk/70 border border-hair text-ink"
+                          >
+                            {m.id}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => openEmbeddingPreset(preset)}
+                      className="inline-flex h-8 items-center justify-center gap-1.5 px-3.5 rounded-full border border-hair-strong bg-card hover:bg-ink hover:text-paper hover:border-ink text-xs font-medium text-ink transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Connect {preset.name}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           </motion.section>
         ) : (
@@ -986,6 +1403,7 @@ export default function SettingsPage() {
                                   setProviderName(preset.name);
                                   setBaseUrl(preset.url);
                                   setModalPingStatus("idle");
+                                  setProbedModels(preset.defaultModels);
                                 }}
                                 className={cn(
                                   "px-3 py-1 rounded-full text-[11px] border transition-colors cursor-pointer",

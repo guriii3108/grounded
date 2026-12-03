@@ -1,10 +1,77 @@
+from collections.abc import AsyncIterator
+
 import httpx
 
 from app.core.security import decrypt_secret
 from app.models.entities import Provider
 from app.providers.anthropic_client import AnthropicAdapter
-from app.providers.base import ProviderAdapter, ProviderError
+from app.providers.base import (
+    ChatCompletionResult,
+    ChatMessageInput,
+    DiscoveredModel,
+    ProviderAdapter,
+    ProviderError,
+    ProviderTestResult,
+)
+from app.providers.local_embed import (
+    LOCAL_EMBED_MODEL_ID,
+    LOCAL_NEURAL_MODEL_ID,
+    embed_texts_local,
+    has_fastembed,
+)
 from app.providers.openai_compat import OpenAICompatibleAdapter
+
+
+class LocalBuiltinAdapter(ProviderAdapter):
+    """Zero-dependency built-in embedding adapter for local/offline operation."""
+
+    async def test_connection(self) -> ProviderTestResult:
+        return ProviderTestResult(
+            success=True,
+            latency_ms=1,
+            models=await self.list_models(),
+        )
+
+    async def list_models(self) -> list[DiscoveredModel]:
+        models = [
+            DiscoveredModel(
+                id=LOCAL_EMBED_MODEL_ID,
+                name="Grounded Local (384d)",
+                capabilities=["embedding"],
+            )
+        ]
+        if has_fastembed():
+            models.insert(
+                0,
+                DiscoveredModel(
+                    id=LOCAL_NEURAL_MODEL_ID,
+                    name="BGE Small EN v1.5 (384d ONNX)",
+                    capabilities=["embedding"],
+                ),
+            )
+        return models
+
+    async def embed(self, texts: list[str], model: str) -> list[list[float]]:
+        return embed_texts_local(texts, model_id=model)
+
+    async def chat_complete(
+        self,
+        messages: list[ChatMessageInput],
+        model: str,
+        temperature: float = 0.1,
+        max_tokens: int = 1024,
+    ) -> ChatCompletionResult:
+        raise NotImplementedError("Built-in local provider supports embeddings only.")
+
+    async def chat_stream(
+        self,
+        messages: list[ChatMessageInput],
+        model: str,
+        temperature: float = 0.1,
+        max_tokens: int = 1024,
+    ) -> AsyncIterator[str]:
+        raise NotImplementedError("Built-in local provider supports embeddings only.")
+        yield ""
 
 
 def build_adapter(
@@ -14,6 +81,8 @@ def build_adapter(
     client: httpx.AsyncClient | None = None,
 ) -> ProviderAdapter:
     """Instantiate the matching thin provider adapter."""
+    if provider_type == "local":
+        return LocalBuiltinAdapter()
     if provider_type == "anthropic":
         return AnthropicAdapter(base_url=base_url, api_key=api_key, client=client)
     if provider_type in ("openai", "ollama", "openai-compatible"):
@@ -32,6 +101,8 @@ def adapter_from_model(
     client: httpx.AsyncClient | None = None,
 ) -> ProviderAdapter:
     """Create a provider adapter from a persisted Provider row."""
+    if provider.type == "local":
+        return LocalBuiltinAdapter()
     raw_key = (
         decrypt_secret(provider.api_key_encrypted, encryption_key)
         if provider.api_key_encrypted
@@ -62,6 +133,21 @@ def resolve_model_ref(
     for provider in providers:
         if provider.type == prefix:
             return provider, model_id
+
+    if prefix == "local":
+        return (
+            Provider(
+                id="prov-local-builtin",
+                name="Grounded Local",
+                type="local",
+                base_url="local://builtin",
+                api_key_encrypted="",
+                api_key_masked="local-no-key",
+                status="connected",
+                models=[],
+            ),
+            model_id,
+        )
 
     raise ProviderError(f"No configured provider found matching '{prefix}' for '{model_ref}'.")
 

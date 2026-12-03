@@ -37,8 +37,28 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   if (!resp.ok) {
     let detail = `Request failed (${resp.status})`;
     try {
-      const errBody = (await resp.json()) as { detail?: string };
-      if (errBody.detail) detail = errBody.detail;
+      const errBody = (await resp.json()) as {
+        detail?:
+          | string
+          | Array<{ loc?: Array<string | number>; msg?: string }>
+          | Record<string, unknown>;
+      };
+      if (typeof errBody.detail === "string" && errBody.detail.trim()) {
+        detail = errBody.detail;
+      } else if (Array.isArray(errBody.detail)) {
+        const messages = errBody.detail
+          .map((item) => {
+            const loc = Array.isArray(item.loc)
+              ? item.loc.filter((part) => part !== "body").join(".")
+              : "";
+            const msg = item.msg || "Invalid value";
+            return loc ? `${loc}: ${msg}` : msg;
+          })
+          .filter(Boolean);
+        if (messages.length > 0) detail = messages.join("; ");
+      } else if (errBody.detail && typeof errBody.detail === "object") {
+        detail = JSON.stringify(errBody.detail);
+      }
     } catch {
       /* non-json error body */
     }
@@ -127,6 +147,14 @@ export const apiClient = {
     }),
   deleteProvider: (providerId: string) =>
     apiFetch<void>(`/api/providers/${providerId}`, { method: "DELETE" }),
+  addProviderModel: (
+    providerId: string,
+    model: Provider["models"][number]
+  ) =>
+    apiFetch<Provider>(`/api/providers/${providerId}/models`, {
+      method: "POST",
+      body: JSON.stringify(model),
+    }),
 
   getModelRoles: () => apiFetch<ModelRolesResponse>("/api/settings/roles"),
   updateModelRoles: (roles: Partial<{ chat: string; embedding: string; judge: string }>) =>
@@ -156,6 +184,20 @@ export const apiClient = {
     }),
   deleteCollection: (id: string) =>
     apiFetch<void>(`/api/collections/${id}`, { method: "DELETE" }),
+  createCollectionIndex: (
+    collectionId: string,
+    body: {
+      name: string;
+      chunkSize: number;
+      chunkOverlap: number;
+      embeddingModel: string;
+      setAsDefault?: boolean;
+    }
+  ) =>
+    apiFetch<Collection["indexes"][number]>(`/api/collections/${collectionId}/indexes`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   uploadDocument: (collectionId: string, file: File) => {
     const formData = new FormData();
     formData.append("file", file);
@@ -190,6 +232,20 @@ export const apiClient = {
 
   // Test Sets & Eval Runs
   listTestSets: () => apiFetch<TestSet[]>("/api/test-sets"),
+  createTestSet: (body: {
+    name: string;
+    collectionId: string;
+    source?: TestSet["source"];
+    cases?: Array<Omit<TestCase, "id">>;
+  }) =>
+    apiFetch<TestSet>("/api/test-sets", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteTestSet: (testSetId: string) =>
+    apiFetch<void>(`/api/test-sets/${testSetId}`, {
+      method: "DELETE",
+    }),
   addTestCase: (testSetId: string, testCase: Omit<TestCase, "id">) =>
     apiFetch<TestCase>(`/api/test-sets/${testSetId}/cases`, {
       method: "POST",

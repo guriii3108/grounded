@@ -194,5 +194,43 @@ def test_registry_model_ref_and_bias_warning() -> None:
     with pytest.raises(ProviderError):
         resolve_model_ref(providers, "anthropic/claude-3-7-sonnet")
 
+    local_prov, local_model = resolve_model_ref([], "local/grounded-local-384")
+    assert local_prov.type == "local"
+    assert local_model == "grounded-local-384"
+
     assert check_judge_bias_warning("openai/gpt-4o", "openai/gpt-4o-mini") is not None
     assert check_judge_bias_warning("openai/gpt-4o", "anthropic/claude-3-7-sonnet") is None
+
+
+async def test_local_builtin_embeddings_and_whisper_filtering() -> None:
+    from app.providers.registry import build_adapter
+
+    adapter = build_adapter("local", "local://builtin")
+    vecs = await adapter.embed(
+        ["GPU memory bandwidth and tensor cores", "GPU memory bandwidth"],
+        model="grounded-local-384",
+    )
+    assert len(vecs) == 2
+    assert len(vecs[0]) == 384
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"id": "llama-3.3-70b-versatile"},
+                    {"id": "whisper-large-v3"},
+                    {"id": "playai-tts"},
+                ]
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        groq = OpenAICompatibleAdapter(
+            base_url="https://api.groq.com/openai/v1",
+            api_key="gsk-test",
+            client=client,
+        )
+        models = await groq.list_models()
+
+    assert [m.id for m in models] == ["llama-3.3-70b-versatile"]

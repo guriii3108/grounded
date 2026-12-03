@@ -14,7 +14,9 @@ from app.api.providers import router as providers_router
 from app.api.seed import router as seed_router
 from app.api.test_sets import router as test_sets_router
 from app.core.config import get_settings
+from app.core.database import Base, engine
 from app.core.logging import RequestIdMiddleware, configure_logging
+from app.models import entities  # noqa: F401
 
 
 @asynccontextmanager
@@ -23,6 +25,9 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     configure_logging()
     settings = get_settings()
     Path(settings.upload_dir).mkdir(parents=True, exist_ok=True)
+    if settings.database_url.startswith("sqlite"):
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
     yield
 
 

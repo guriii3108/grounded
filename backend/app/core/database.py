@@ -1,5 +1,7 @@
 from collections.abc import AsyncGenerator
+from typing import Any
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -18,7 +20,16 @@ class Base(DeclarativeBase):
 def build_engine(database_url: str | None = None) -> AsyncEngine:
     """Create an async SQLAlchemy engine for the configured database URL."""
     url = database_url or get_settings().database_url
-    return create_async_engine(url, pool_pre_ping=True)
+    async_engine = create_async_engine(url, pool_pre_ping=True)
+    if url.startswith("sqlite"):
+
+        @event.listens_for(async_engine.sync_engine, "connect")
+        def _enable_sqlite_fk(dbapi_conn: Any, _: Any) -> None:
+            cursor = dbapi_conn.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+    return async_engine
 
 
 engine = build_engine()

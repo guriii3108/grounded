@@ -74,6 +74,14 @@ async def test_create_list_test_and_delete_provider(
     assert test_resp.json()["success"] is True
     assert test_resp.json()["latencyMs"] == 25
 
+    # Add custom model manually
+    add_model_resp = await client.post(
+        f"/api/providers/{provider_id}/models",
+        json={"id": "text-embedding-3-small", "name": "Embed Small", "capabilities": ["embedding"]},
+    )
+    assert add_model_resp.status_code == 200
+    assert add_model_resp.json()["modelsCount"] == 2
+
     # Delete provider
     del_resp = await client.delete(f"/api/providers/{provider_id}")
     assert del_resp.status_code == 204

@@ -9,7 +9,7 @@ import { Search, Sun, Moon, ChevronRight } from "lucide-react";
 export function Topbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { theme, toggleTheme, setCommandPaletteOpen, collections, evalRuns } = useApp();
+  const { theme, toggleTheme, setCommandPaletteOpen, collections, testSets, evalRuns } = useApp();
 
   const pathSegments = pathname.split("/").filter(Boolean);
 
@@ -38,6 +38,9 @@ export function Topbar() {
         crumbs.push({ label: run ? run.name : runId, href: currentPath + `/${runId}` });
       } else if (seg === "test-sets") {
         crumbs.push({ label: "Test sets", href: "/evals" });
+      } else if (pathSegments[idx - 1] === "test-sets") {
+        const ts = testSets.find((t) => t.id === seg);
+        crumbs.push({ label: ts ? ts.name : seg, href: currentPath });
       } else if (seg === "compare") {
         crumbs.push({ label: "Compare", href: "/compare" });
       } else if (seg === "settings") {
@@ -55,7 +58,7 @@ export function Topbar() {
       {/* Breadcrumb */}
       <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-mute min-w-0">
         {breadcrumbs.map((crumb, idx) => (
-          <React.Fragment key={crumb.href}>
+          <React.Fragment key={`${idx}-${crumb.href}`}>
             {idx > 0 && <ChevronRight className="w-3 h-3 text-faint shrink-0" />}
             {idx === breadcrumbs.length - 1 ? (
               <span className="font-medium text-ink truncate max-w-xs">{crumb.label}</span>

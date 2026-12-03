@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useApp } from "../../lib/store/app-context";
 import {
@@ -33,11 +33,21 @@ function GroundedLogo({ collapsed = false }: { collapsed?: boolean }) {
   );
 }
 
+const emptySubscribe = () => () => {};
+
 export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { collections, sidebarCollapsed, setSidebarCollapsed } = useApp();
+  const { collections, sidebarCollapsed, setSidebarCollapsed, backendConnected, isHydrating } =
+    useApp();
   const [collectionsExpanded, setCollectionsExpanded] = useState(true);
+  const isMounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+  const showConnected = isMounted && backendConnected;
+  const showHydrating = !isMounted || isHydrating;
 
   const navItems = [
     {
@@ -202,10 +212,25 @@ export function Sidebar() {
       {!sidebarCollapsed && (
         <div className="px-4 py-3 border-t border-hair">
           <div className="flex items-center gap-2 text-xs">
-            <span className="size-1.5 rounded-full bg-pos shrink-0" />
-            <span className="text-mute text-[11px]">Workspace ready</span>
-            <span className="font-mono-numbers text-[10px] ml-auto px-2 py-0.5 rounded-full border border-hair bg-card text-faint">
-              pgvector
+            <span
+              className={cn(
+                "size-1.5 rounded-full shrink-0",
+                showConnected
+                  ? "bg-pos"
+                  : showHydrating
+                  ? "bg-faint animate-pulse"
+                  : "bg-[var(--warning)]"
+              )}
+            />
+            <span className="text-mute text-[11px] truncate">
+              {showConnected
+                ? "Workspace ready"
+                : showHydrating
+                ? "Connecting API…"
+                : "Demo mode (API offline)"}
+            </span>
+            <span className="font-mono-numbers text-[10px] ml-auto px-2 py-0.5 rounded-full border border-hair bg-card text-faint shrink-0">
+              {showConnected ? "live api" : "mock"}
             </span>
           </div>
         </div>

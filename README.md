@@ -106,10 +106,17 @@ flowchart LR
 - **Copy as Markdown** for pull requests and READMEs
 - Warns when two runs used different test sets or judge models
 
+### Flexible embedding models
+
+- Dedicated **Settings → Embedding models** catalog to browse, connect, and bind default dense embedding models per collection
+- Zero-key built-in local embedder (`local/grounded-local-384`) works out of the box with no external embedding API key, plus optional local neural ONNX embeddings (`local/bge-small-en-v1.5` via `fastembed`)
+- One-click presets for neural embedding endpoints including **Ollama** (`nomic-embed-text`, `bge-m3`), **Google Gemini** (`text-embedding-004`), **OpenAI** (`text-embedding-3-small`), **Jina AI**, and **Voyage AI**
+- Custom embedding model registration per provider, preserved cleanly across endpoint connection checks
+
 ### Any model, your keys
 
-- OpenAI, Anthropic, Ollama, and any OpenAI-compatible endpoint (vLLM, Groq, OpenRouter, LM Studio, Together…)
-- Separate model roles for **chat**, **embeddings** and **judge**
+- OpenAI, Anthropic, Ollama, and any OpenAI-compatible endpoint (vLLM, Groq, OpenRouter, Gemini, Jina, Voyage, LM Studio, Together…)
+- Separate model roles for **chat**, **embeddings** and **judge** — pair inference-only chat providers like Groq or Anthropic with Builtin Local or any connected embedding provider
 - API keys encrypted at rest and never returned to the browser
 - Warns when the judge and generator share a model family (self-preference bias)
 
@@ -242,10 +249,12 @@ Provider API keys are added from the UI and stored encrypted, using a key from y
 
 | Provider                             | Chat | Embeddings | Notes                           |
 | ------------------------------------ | :--: | :--------: | ------------------------------- |
+| Builtin Local                        | n/a  |     ✅     | Zero-key local (`grounded-local-384`; optional ONNX `bge-small-en-v1.5`) |
 | OpenAI                               |  ✅  |     ✅     | Native OpenAI-compatible client |
-| Anthropic                            |  ✅  |    n/a    | Native adapter                  |
-| Ollama                               |  ✅  |     ✅     | Local models, no key needed     |
-| vLLM / Groq / OpenRouter / LM Studio |  ✅  |   varies   | Any OpenAI-compatible endpoint  |
+| Anthropic                            |  ✅  |    n/a     | Native adapter (pair with Local or cloud embeddings) |
+| Ollama                               |  ✅  |     ✅     | Local models, no key needed (`nomic-embed-text`, `bge-m3`) |
+| Gemini / Jina / Voyage / OpenRouter  | varies |   ✅     | Cloud neural embeddings & chat over `/v1` OpenAI-compatible endpoints |
+| Groq / vLLM / LM Studio              |  ✅  |   varies   | Fast inference; Groq pairs seamlessly with Local or external embeddings |
 
 Each provider has a **Test connection** button. Models are listed from the provider where supported, with manual entry as a fallback.
 

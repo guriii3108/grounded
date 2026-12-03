@@ -33,7 +33,7 @@ router = APIRouter(tags=["providers"])
 
 DEFAULT_ROLES = {
     "chat": "openai/gpt-4o",
-    "embedding": "openai/text-embedding-3-small",
+    "embedding": "local/grounded-local-384",
     "judge": "anthropic/claude-3-7-sonnet",
 }
 
@@ -50,6 +50,22 @@ def _serialize_models(models: list[DiscoveredModel]) -> list[dict[str, Any]]:
             item["contextWindow"] = m.context_window
         result.append(item)
     return result
+
+
+def _merge_models(
+    primary: list[dict[str, Any]],
+    extra: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Merge discovered and manually registered models by unique model id."""
+    merged: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in [*primary, *extra]:
+        mid = str(item.get("id") or "").strip()
+        if not mid or mid in seen:
+            continue
+        seen.add(mid)
+        merged.append(dict(item))
+    return merged
 
 
 def _to_model_schemas(raw_models: list[dict[str, Any]]) -> list[ProviderModelSchema]:
@@ -145,7 +161,7 @@ async def create_provider(
         if test_res.success:
             status_value = "connected"
             if test_res.models:
-                models_data = _serialize_models(test_res.models)
+                models_data = _merge_models(_serialize_models(test_res.models), models_data)
         else:
             status_value = "error" if raw_key or payload.type == "ollama" else "untested"
 
@@ -187,7 +203,10 @@ async def test_provider(
     provider.latency_ms = result.latency_ms
     provider.status = "connected" if result.success else "error"
     if result.success and result.models:
-        provider.models = _serialize_models(result.models)
+        provider.models = _merge_models(
+            _serialize_models(result.models),
+            list(provider.models or []),
+        )
 
     await db.commit()
     await db.refresh(provider)
@@ -216,6 +235,29 @@ async def delete_provider(
     await db.delete(provider)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/providers/{provider_id}/models",
+    response_model=ProviderResponse,
+    response_model_by_alias=True,
+)
+async def add_provider_model(
+    provider_id: str,
+    payload: ProviderModelSchema,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> ProviderResponse:
+    """Manually register or update a model on an existing provider."""
+    provider = await db.get(Provider, provider_id)
+    if provider is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Provider not found")
+
+    existing = [dict(m) for m in (provider.models or []) if m.get("id") != payload.id]
+    existing.append(payload.model_dump(by_alias=True, exclude_none=True))
+    provider.models = existing
+    await db.commit()
+    await db.refresh(provider)
+    return _to_provider_response(provider)
 
 
 async def _load_roles_map(db: AsyncSession) -> dict[str, str]:

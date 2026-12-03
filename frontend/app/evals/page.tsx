@@ -8,6 +8,7 @@ import { StatusPill } from "../../components/ui/status-pill";
 import { Portal } from "../../components/ui/portal";
 import { Select } from "../../components/ui/select";
 import { formatRelativeTime } from "../../lib/format";
+import { buildProviderModels, isModelRefConfigured } from "../../lib/models";
 import {
   Layers,
   Plus,
@@ -17,6 +18,7 @@ import {
   FileCheck2,
   GitCompare,
   Sparkles,
+  AlertCircle,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 
@@ -25,16 +27,125 @@ const ease = [0.22, 1, 0.36, 1] as const;
 export default function EvalsPage() {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
-  const { evalRuns, testSets, collections, configs, createEvalRun } = useApp();
+  const {
+    evalRuns,
+    testSets,
+    collections,
+    configs,
+    providers,
+    modelRoles,
+    savePipelineConfig,
+    createEvalRun,
+    createTestSet,
+    generateTestCases,
+  } = useApp();
 
   const [activeTab, setActiveTab] = useState<"runs" | "test-sets">("runs");
   const [isNewRunOpen, setIsNewRunOpen] = useState(false);
+  const [isNewTestSetOpen, setIsNewTestSetOpen] = useState(false);
 
   // New Eval Run Form
-  const [collectionId, setCollectionId] = useState(collections[0]?.id || "");
-  const [testSetId, setTestSetId] = useState(testSets[0]?.id || "");
-  const [configId, setConfigId] = useState(configs[0]?.id || "");
-  const [judgeModel, setJudgeModel] = useState("anthropic/claude-3-7-sonnet");
+  const [collectionId, setCollectionId] = useState("");
+  const [testSetId, setTestSetId] = useState("");
+  const [configId, setConfigId] = useState("");
+  const [customGenModel, setCustomGenModel] = useState("");
+  const [customRetrievalMode, setCustomRetrievalMode] = useState<"hybrid" | "vector" | "keyword">("hybrid");
+  const [judgeModel, setJudgeModel] = useState("");
+  const [isLaunching, setIsLaunching] = useState(false);
+  const [launchError, setLaunchError] = useState<string | null>(null);
+
+  // New Test Set Form
+  const [tsName, setTsName] = useState("");
+  const [tsCollectionId, setTsCollectionId] = useState("");
+  const [tsAutoGenerate, setTsAutoGenerate] = useState(true);
+  const [tsGenerateCount, setTsGenerateCount] = useState("5");
+  const [tsGenerateModel, setTsGenerateModel] = useState("");
+  const [isCreatingTs, setIsCreatingTs] = useState(false);
+  const [tsError, setTsError] = useState<string | null>(null);
+
+  const judgeOptions = useMemo(() => {
+    return buildProviderModels(providers)
+      .filter((m) => m.capabilities.includes("judge") || m.capabilities.includes("chat"))
+      .map((m) => ({
+        value: m.id,
+        label: `${m.providerName} · ${m.modelName}`,
+        hint: m.id === modelRoles.judge ? "Default Judge in Settings" : m.providerType,
+      }));
+  }, [providers, modelRoles.judge]);
+
+  const resolvedCollectionId = collections.some((c) => c.id === collectionId)
+    ? collectionId
+    : collections[0]?.id || "";
+
+  const resolvedTestSetId = testSets.some((t) => t.id === testSetId)
+    ? testSetId
+    : testSets.find((t) => t.collectionId === resolvedCollectionId)?.id || testSets[0]?.id || "";
+
+  const resolvedJudgeModel = judgeOptions.some((o) => o.value === judgeModel)
+    ? judgeModel
+    : judgeOptions.find((o) => o.value === modelRoles.judge)?.value ||
+      judgeOptions[0]?.value ||
+      "";
+
+  const resolvedDefaultChatModel =
+    judgeOptions.find((o) => o.value === customGenModel)?.value ||
+    judgeOptions.find((o) => o.value === modelRoles.chat)?.value ||
+    judgeOptions[0]?.value ||
+    "";
+
+  const { configOptions, defaultCompatibleConfigId } = useMemo(() => {
+    const annotated = configs.map((c) => {
+      const available = isModelRefConfigured(c.chat_model, providers);
+      return {
+        available,
+        option: {
+          value: c.id,
+          label: available ? c.name : `${c.name} (Unavailable)`,
+          hint: available
+            ? `${c.retrieval_mode} · top_k=${c.top_k} · ${c.chat_model.split("/").pop()}`
+            : `Missing provider/model: ${c.chat_model}`,
+        },
+      };
+    });
+
+    const compatible = annotated.filter((item) => item.available).map((item) => item.option);
+    const unavailable = annotated.filter((item) => !item.available).map((item) => item.option);
+
+    const customOption = resolvedDefaultChatModel
+      ? [
+          {
+            value: "__default__",
+            label: "New pipeline (pick generator & retrieval)",
+            hint: `${customRetrievalMode} · top_k=5 · ${resolvedDefaultChatModel.split("/").pop()}`,
+          },
+        ]
+      : [];
+
+    const ordered = [...compatible, ...customOption, ...unavailable];
+    return {
+      configOptions: ordered,
+      defaultCompatibleConfigId: compatible[0]?.value || customOption[0]?.value || ordered[0]?.value || "",
+    };
+  }, [configs, providers, resolvedDefaultChatModel, customRetrievalMode]);
+
+  const resolvedConfigId = configOptions.some((o) => o.value === configId)
+    ? configId
+    : defaultCompatibleConfigId;
+
+  const selectedSavedConfig = configs.find((c) => c.id === resolvedConfigId);
+  const selectedConfigMissing =
+    selectedSavedConfig !== undefined &&
+    !isModelRefConfigured(selectedSavedConfig.chat_model, providers);
+
+  const resolvedTsCollectionId = collections.some((c) => c.id === tsCollectionId)
+    ? tsCollectionId
+    : resolvedCollectionId;
+
+  const resolvedTsGenerateModel = judgeOptions.some((o) => o.value === tsGenerateModel)
+    ? tsGenerateModel
+    : judgeOptions.find((o) => o.value === modelRoles.chat)?.value ||
+      judgeOptions[0]?.value ||
+      "";
 
   const stats = useMemo(() => {
     const completed = evalRuns.filter((r) => r.status === "completed");
@@ -62,22 +173,124 @@ export default function EvalsPage() {
     };
   }, [evalRuns, testSets]);
 
-  const handleStartRun = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const run = await createEvalRun({
-      collectionId,
-      testSetId,
-      configId,
-      judgeModel,
-    });
-    setIsNewRunOpen(false);
-    router.push(`/evals/runs/${run.id}`);
-  };
-
-  const selectedTestSet = testSets.find((t) => t.id === testSetId);
-  const estimatedQuestions = selectedTestSet?.cases.length || 10;
+  const selectedCollection = collections.find((c) => c.id === resolvedCollectionId);
+  const selectedTestSet = testSets.find((t) => t.id === resolvedTestSetId);
+  const estimatedQuestions = selectedTestSet?.cases.length ?? 0;
   const estimatedCost = (estimatedQuestions * 0.015).toFixed(2);
   const estimatedDuration = `${Math.round(estimatedQuestions * 2.5)}s`;
+
+  const handleStartRun = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLaunchError(null);
+
+    if (!resolvedCollectionId) {
+      setLaunchError("Create a collection first before launching an evaluation.");
+      return;
+    }
+    if (!resolvedTestSetId || !selectedTestSet) {
+      setLaunchError("Create or select a benchmark test set first.");
+      return;
+    }
+    if (selectedTestSet.cases.length === 0) {
+      setLaunchError(
+        `Test set "${selectedTestSet.name}" has 0 questions. Add or generate test cases first.`
+      );
+      return;
+    }
+    if (!resolvedConfigId) {
+      setLaunchError("Configure a chat model in Settings or save a pipeline config first.");
+      return;
+    }
+    if (selectedConfigMissing && selectedSavedConfig) {
+      setLaunchError(
+        `Pipeline "${selectedSavedConfig.name}" uses "${selectedSavedConfig.chat_model}", which isn't configured in Settings. Pick a compatible pipeline or "New pipeline (pick generator & retrieval)".`
+      );
+      return;
+    }
+    if (!resolvedJudgeModel) {
+      setLaunchError("Configure a chat or judge model in Settings first.");
+      return;
+    }
+
+    setIsLaunching(true);
+    try {
+      let targetConfigId = resolvedConfigId;
+      if (targetConfigId === "__default__") {
+        const createdCfg = await savePipelineConfig({
+          name: `${resolvedDefaultChatModel.split("/").pop()} · ${customRetrievalMode}`,
+          chunk_size: 512,
+          chunk_overlap: 64,
+          embedding_model:
+            selectedCollection?.activeEmbeddingModel ||
+            modelRoles.embedding ||
+            "local/grounded-local-384",
+          retrieval_mode: customRetrievalMode,
+          top_k: 5,
+          score_threshold: 0.0,
+          chat_model: resolvedDefaultChatModel,
+          temperature: 0.1,
+          system_prompt_template: "Grounded-Strict-v1",
+        });
+        targetConfigId = createdCfg.id;
+        setConfigId(createdCfg.id);
+      }
+
+      const run = await createEvalRun({
+        collectionId: resolvedCollectionId,
+        testSetId: resolvedTestSetId,
+        configId: targetConfigId,
+        judgeModel: resolvedJudgeModel,
+      });
+      setIsNewRunOpen(false);
+      router.push(`/evals/runs/${run.id}`);
+    } catch (err) {
+      setLaunchError(err instanceof Error ? err.message : "Failed to start evaluation run.");
+    } finally {
+      setIsLaunching(false);
+    }
+  };
+
+  const handleCreateTestSet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTsError(null);
+    if (!tsName.trim()) {
+      setTsError("Enter a name for the benchmark test set.");
+      return;
+    }
+    if (!resolvedTsCollectionId) {
+      setTsError("Select a target collection first.");
+      return;
+    }
+
+    setIsCreatingTs(true);
+    try {
+      const created = await createTestSet({
+        name: tsName.trim(),
+        collectionId: resolvedTsCollectionId,
+        source: tsAutoGenerate && resolvedTsGenerateModel ? "generated" : "manual",
+      });
+
+      if (tsAutoGenerate && resolvedTsGenerateModel) {
+        await generateTestCases(created.id, {
+          count: parseInt(tsGenerateCount, 10) || 5,
+          model: resolvedTsGenerateModel,
+          commit: true,
+        });
+      }
+
+      setTestSetId(created.id);
+      setCollectionId(resolvedTsCollectionId);
+      setTsName("");
+      setIsNewTestSetOpen(false);
+      if (!isNewRunOpen) {
+        router.push(`/evals/test-sets/${created.id}`);
+      }
+    } catch (err) {
+      setTsError(err instanceof Error ? err.message : "Failed to create test set.");
+    } finally {
+      setIsCreatingTs(false);
+    }
+  };
 
   const scoreTone = (value: number) => {
     if (value >= 0.85) return "text-pos";
@@ -123,7 +336,22 @@ export default function EvalsPage() {
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={() => setIsNewRunOpen(true)}
+            onClick={() => {
+              setTsError(null);
+              setIsNewTestSetOpen(true);
+            }}
+            className="inline-flex h-10 items-center gap-2 px-4 rounded-full border border-hair-strong bg-card hover:bg-sunk text-ink text-xs font-medium transition-colors cursor-pointer"
+          >
+            <FileCheck2 className="w-3.5 h-3.5 text-mute" />
+            <span>New test set</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setLaunchError(null);
+              setIsNewRunOpen(true);
+            }}
             className="inline-flex h-10 items-center gap-2 px-5 rounded-full bg-ink text-paper text-xs font-medium transition-opacity hover:opacity-90 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -268,7 +496,45 @@ export default function EvalsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hair">
-                  {evalRuns.map((run) => (
+                  {evalRuns.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-14 px-6 text-center">
+                        <p className="font-serif-display text-2xl text-ink">
+                          No evaluation runs yet
+                        </p>
+                        <p className="text-xs text-mute mt-1.5 max-w-md mx-auto">
+                          Create a benchmark test set for your collection, then launch an automated faithfulness &amp; recall evaluation run.
+                        </p>
+                        <div className="mt-5 flex items-center justify-center gap-2.5">
+                          {testSets.length === 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTsError(null);
+                                setIsNewTestSetOpen(true);
+                              }}
+                              className="inline-flex h-9 items-center gap-1.5 px-4 rounded-full border border-hair-strong bg-card hover:bg-sunk text-ink text-xs font-medium cursor-pointer transition-colors"
+                            >
+                              <FileCheck2 className="w-3.5 h-3.5 text-mute" />
+                              <span>Create test set</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLaunchError(null);
+                              setIsNewRunOpen(true);
+                            }}
+                            className="inline-flex h-9 items-center gap-1.5 px-4 rounded-full bg-ink text-paper text-xs font-medium cursor-pointer hover:opacity-90 transition-opacity"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            <span>Launch eval run</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    evalRuns.map((run) => (
                     <tr
                       key={run.id}
                       onClick={() => router.push(`/evals/runs/${run.id}`)}
@@ -357,7 +623,8 @@ export default function EvalsPage() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                  ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -371,7 +638,28 @@ export default function EvalsPage() {
             transition={{ duration: 0.16, ease }}
             className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
           >
-            {testSets.map((ts) => {
+            {testSets.length === 0 ? (
+              <div className="md:col-span-2 lg:col-span-3 rounded-[22px] border border-hair bg-card p-12 text-center shadow-soft">
+                <p className="font-serif-display text-2xl text-ink">
+                  No benchmark test sets yet
+                </p>
+                <p className="text-xs text-mute mt-1.5 max-w-md mx-auto">
+                  A test set holds question-and-answer pairs used to score retrieval recall and LLM faithfulness. You can generate synthetic Q&amp;A pairs automatically from your indexed collection or write them manually.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTsError(null);
+                    setIsNewTestSetOpen(true);
+                  }}
+                  className="mt-5 inline-flex h-9 items-center gap-2 px-4 rounded-full bg-ink text-paper text-xs font-medium cursor-pointer hover:opacity-90 transition-opacity"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create test set</span>
+                </button>
+              </div>
+            ) : (
+              testSets.map((ts) => {
               const colName =
                 collections.find((c) => c.id === ts.collectionId)?.name || ts.collectionId;
               return (
@@ -406,7 +694,8 @@ export default function EvalsPage() {
                   </div>
                 </article>
               );
-            })}
+            })
+            )}
           </motion.section>
         )}
       </AnimatePresence>
@@ -469,14 +758,25 @@ export default function EvalsPage() {
                 {/* Form Body */}
                 <form onSubmit={handleStartRun} className="flex-1 flex flex-col min-h-0">
                   <div className="flex-1 overflow-y-auto px-7 py-6 space-y-5 text-xs">
+                    {launchError && (
+                      <div className="flex items-start gap-2.5 p-3.5 rounded-[14px] border border-neg/30 bg-neg/5 text-neg">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <p className="leading-relaxed">{launchError}</p>
+                      </div>
+                    )}
+
                     <div>
                       <label htmlFor="eval-collection" className="block font-medium text-ink mb-1.5">
                         Target collection
                       </label>
                       <Select
                         id="eval-collection"
-                        value={collectionId}
-                        onChange={setCollectionId}
+                        value={resolvedCollectionId}
+                        onChange={(val) => {
+                          setCollectionId(val);
+                          setLaunchError(null);
+                        }}
+                        emptyText="No collections found — create one in Collections"
                         options={collections.map((c) => ({
                           value: c.id,
                           label: c.name,
@@ -486,19 +786,50 @@ export default function EvalsPage() {
                     </div>
 
                     <div>
-                      <label htmlFor="eval-testset" className="block font-medium text-ink mb-1.5">
-                        Benchmark test set
-                      </label>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <label htmlFor="eval-testset" className="block font-medium text-ink">
+                          Benchmark test set
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTsError(null);
+                            setTsCollectionId(resolvedCollectionId);
+                            setIsNewTestSetOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-ink hover:underline underline-offset-4 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>New test set</span>
+                        </button>
+                      </div>
                       <Select
                         id="eval-testset"
-                        value={testSetId}
-                        onChange={setTestSetId}
+                        value={resolvedTestSetId}
+                        onChange={(val) => {
+                          setTestSetId(val);
+                          setLaunchError(null);
+                        }}
+                        emptyText="No test sets yet — click '+ New test set' above"
                         options={testSets.map((t) => ({
                           value: t.id,
                           label: t.name,
-                          hint: `${t.cases.length} questions`,
+                          hint: `${t.cases.length} questions · ${t.collectionName}`,
                         }))}
                       />
+                      {selectedTestSet && selectedTestSet.cases.length === 0 && (
+                        <p className="mt-1.5 text-[11px] text-[var(--warning)]">
+                          This test set has 0 questions.{" "}
+                          <button
+                            type="button"
+                            onClick={() => router.push(`/evals/test-sets/${selectedTestSet.id}`)}
+                            className="underline underline-offset-2 font-medium cursor-pointer"
+                          >
+                            Add or generate cases
+                          </button>{" "}
+                          before starting a run.
+                        </p>
+                      )}
                     </div>
 
                     <div>
@@ -508,14 +839,53 @@ export default function EvalsPage() {
                       <Select
                         id="eval-config"
                         mono
-                        value={configId}
-                        onChange={setConfigId}
-                        options={configs.map((c) => ({
-                          value: c.id,
-                          label: c.name,
-                          hint: `${c.retrieval_mode} · top_k=${c.top_k}`,
-                        }))}
+                        value={resolvedConfigId}
+                        onChange={(val) => {
+                          setConfigId(val);
+                          setLaunchError(null);
+                        }}
+                        emptyText="No chat model configured — add a provider in Settings"
+                        options={configOptions}
                       />
+                      {selectedConfigMissing && selectedSavedConfig && (
+                        <p className="mt-1.5 text-[11px] text-neg">
+                          This saved config requires{" "}
+                          <span className="font-mono-numbers">{selectedSavedConfig.chat_model}</span>, which isn&apos;t available in your configured providers. Select a compatible pipeline or &ldquo;New pipeline&rdquo;.
+                        </p>
+                      )}
+                      {resolvedConfigId === "__default__" && (
+                        <div className="mt-3 p-3.5 rounded-[14px] border border-hair bg-sunk/50 space-y-3">
+                          <div>
+                            <label htmlFor="eval-custom-gen" className="block text-[11px] font-medium text-ink mb-1">
+                              Generator LLM
+                            </label>
+                            <Select
+                              id="eval-custom-gen"
+                              mono
+                              value={resolvedDefaultChatModel}
+                              onChange={setCustomGenModel}
+                              options={judgeOptions}
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="eval-custom-retrieval" className="block text-[11px] font-medium text-ink mb-1">
+                              Retrieval mode
+                            </label>
+                            <Select
+                              id="eval-custom-retrieval"
+                              value={customRetrievalMode}
+                              onChange={(val) =>
+                                setCustomRetrievalMode(val as "hybrid" | "vector" | "keyword")
+                              }
+                              options={[
+                                { value: "hybrid", label: "Hybrid (Vector + Keyword RRF)" },
+                                { value: "vector", label: "Vector Only (Dense Similarity)" },
+                                { value: "keyword", label: "Keyword Only (Full-Text Search)" },
+                              ]}
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     <div>
@@ -525,13 +895,13 @@ export default function EvalsPage() {
                       <Select
                         id="eval-judge"
                         mono
-                        value={judgeModel}
-                        onChange={setJudgeModel}
-                        options={[
-                          { value: "anthropic/claude-3-7-sonnet", label: "Claude 3.7 Sonnet", hint: "Recommended" },
-                          { value: "openai/gpt-4o", label: "OpenAI GPT-4o" },
-                          { value: "ollama/llama3.3:70b", label: "Ollama Llama 3.3 70B", hint: "Local" },
-                        ]}
+                        value={resolvedJudgeModel}
+                        onChange={(val) => {
+                          setJudgeModel(val);
+                          setLaunchError(null);
+                        }}
+                        emptyText="No chat/judge model configured — add a provider in Settings"
+                        options={judgeOptions}
                       />
                     </div>
 
@@ -575,10 +945,190 @@ export default function EvalsPage() {
                     </button>
                     <button
                       type="submit"
-                      className="inline-flex h-9 items-center gap-2 px-5 rounded-full bg-ink text-paper hover:opacity-90 text-xs font-medium cursor-pointer transition-opacity"
+                      disabled={isLaunching}
+                      className="inline-flex h-9 items-center gap-2 px-5 rounded-full bg-ink text-paper hover:opacity-90 disabled:opacity-50 text-xs font-medium cursor-pointer transition-opacity"
                     >
                       <Play className="w-3 h-3 fill-current" />
-                      <span>Start benchmark</span>
+                      <span>{isLaunching ? "Starting…" : "Start benchmark"}</span>
+                    </button>
+                  </div>
+                </form>
+              </motion.aside>
+            </div>
+          )}
+        </AnimatePresence>
+      </Portal>
+
+      {/* ── Floating Editorial Side Sheet: Create Test Set ──────── */}
+      <Portal>
+        <AnimatePresence>
+          {isNewTestSetOpen && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="create-testset-title"
+              className="fixed inset-0 z-[55] flex justify-end p-2.5 sm:p-4"
+            >
+              <motion.div
+                initial={reduceMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={reduceMotion ? undefined : { opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                className="fixed inset-0 bg-black/20 dark:bg-black/55 backdrop-blur-[3px]"
+                onClick={() => setIsNewTestSetOpen(false)}
+              />
+
+              <motion.aside
+                initial={reduceMotion ? false : { x: 48, opacity: 0, scale: 0.985 }}
+                animate={{ x: 0, opacity: 1, scale: 1 }}
+                exit={reduceMotion ? undefined : { x: 36, opacity: 0, scale: 0.985 }}
+                transition={{ duration: 0.24, ease }}
+                className="relative w-full max-w-[470px] h-full rounded-[28px] bg-card border border-hair-strong shadow-lift z-10 flex flex-col overflow-hidden"
+              >
+                <div className="px-7 pt-7 pb-5 flex items-start justify-between gap-4 border-b border-hair">
+                  <div className="flex items-center gap-3.5">
+                    <div className="grid size-11 place-items-center rounded-[14px] bg-ink text-paper shadow-soft shrink-0">
+                      <FileCheck2 className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h2
+                        id="create-testset-title"
+                        className="font-serif-display text-3xl font-normal tracking-[-0.02em] text-ink leading-none"
+                      >
+                        Create test set
+                      </h2>
+                      <p className="text-xs text-mute mt-1.5">
+                        Build a ground-truth Q&amp;A benchmark suite for a collection.
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsNewTestSetOpen(false)}
+                    aria-label="Close test set sheet"
+                    className="grid size-8 place-items-center rounded-full text-faint hover:bg-sunk hover:text-ink cursor-pointer transition-colors shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <form onSubmit={handleCreateTestSet} className="flex-1 flex flex-col min-h-0">
+                  <div className="flex-1 overflow-y-auto px-7 py-6 space-y-5 text-xs">
+                    {tsError && (
+                      <div className="flex items-start gap-2.5 p-3.5 rounded-[14px] border border-neg/30 bg-neg/5 text-neg">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <p className="leading-relaxed">{tsError}</p>
+                      </div>
+                    )}
+
+                    <div>
+                      <label htmlFor="ts-name" className="block font-medium text-ink mb-1.5">
+                        Test set name
+                      </label>
+                      <input
+                        id="ts-name"
+                        type="text"
+                        required
+                        value={tsName}
+                        onChange={(e) => setTsName(e.target.value)}
+                        placeholder="e.g., Core GPU Architecture Benchmark"
+                        className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink placeholder:text-faint outline-none focus:border-ink focus:ring-2 focus:ring-ink/10"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="ts-collection" className="block font-medium text-ink mb-1.5">
+                        Target collection
+                      </label>
+                      <Select
+                        id="ts-collection"
+                        value={resolvedTsCollectionId}
+                        onChange={setTsCollectionId}
+                        emptyText="No collections found — create one in Collections"
+                        options={collections.map((c) => ({
+                          value: c.id,
+                          label: c.name,
+                          hint: `${c.documentsCount} docs · ${c.chunksCount.toLocaleString()} chunks`,
+                        }))}
+                      />
+                    </div>
+
+                    <div className="p-4 rounded-[18px] bg-sunk/60 border border-hair space-y-4">
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={tsAutoGenerate}
+                          onChange={(e) => setTsAutoGenerate(e.target.checked)}
+                          className="mt-0.5 accent-ink"
+                        />
+                        <span>
+                          <span className="font-medium text-ink block">
+                            Auto-generate synthetic Q&amp;A cases now
+                          </span>
+                          <span className="text-[11px] text-mute block mt-0.5 leading-relaxed">
+                            Samples chunks from the collection index and creates question-answer pairs with your configured LLM.
+                          </span>
+                        </span>
+                      </label>
+
+                      {tsAutoGenerate && (
+                        <div className="grid grid-cols-1 gap-3 pt-3 border-t border-hair">
+                          <div>
+                            <label htmlFor="ts-gen-count" className="block font-medium text-ink mb-1.5">
+                              Synthetic questions to generate
+                            </label>
+                            <Select
+                              id="ts-gen-count"
+                              value={tsGenerateCount}
+                              onChange={setTsGenerateCount}
+                              options={[
+                                { value: "3", label: "3 Synthetic Questions (Quick)" },
+                                { value: "5", label: "5 Synthetic Questions" },
+                                { value: "10", label: "10 Synthetic Questions" },
+                              ]}
+                            />
+                          </div>
+
+                          <div>
+                            <label htmlFor="ts-gen-model" className="block font-medium text-ink mb-1.5">
+                              Generator LLM
+                            </label>
+                            <Select
+                              id="ts-gen-model"
+                              mono
+                              value={resolvedTsGenerateModel}
+                              onChange={setTsGenerateModel}
+                              emptyText="No chat model configured in Settings"
+                              options={judgeOptions}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="px-7 py-4 border-t border-hair bg-sunk/40 flex items-center justify-end gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setIsNewTestSetOpen(false)}
+                      className="inline-flex h-9 items-center px-4 rounded-full border border-hair-strong bg-card hover:bg-sunk text-ink text-xs font-medium cursor-pointer transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isCreatingTs}
+                      className="inline-flex h-9 items-center gap-2 px-5 rounded-full bg-ink text-paper hover:opacity-90 disabled:opacity-50 text-xs font-medium cursor-pointer transition-opacity"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>
+                        {isCreatingTs
+                          ? tsAutoGenerate
+                            ? "Creating & generating…"
+                            : "Creating…"
+                          : "Create test set"}
+                      </span>
                     </button>
                   </div>
                 </form>

@@ -62,12 +62,27 @@ interface AppContextType {
     embeddingModel: string
   ) => Promise<Collection>;
   deleteCollection: (id: string) => Promise<void>;
+  createCollectionIndex: (
+    collectionId: string,
+    body: {
+      name: string;
+      chunkSize: number;
+      chunkOverlap: number;
+      embeddingModel: string;
+      setAsDefault?: boolean;
+    }
+  ) => Promise<void>;
   addDocument: (
     collectionId: string,
     file: File | { name: string; size: number }
   ) => Promise<void>;
+  deleteDocument: (collectionId: string, docId: string) => Promise<void>;
   retryDocument: (collectionId: string, docId: string) => Promise<void>;
   addProvider: (provider: AddProviderInput) => Promise<Provider>;
+  addProviderModel: (
+    providerId: string,
+    model: Provider["models"][number]
+  ) => Promise<Provider>;
   probeProvider: (body: {
     type: ProviderType;
     baseUrl: string;
@@ -91,6 +106,12 @@ interface AppContextType {
     judgeModel: string;
   }) => Promise<EvalRun>;
   cancelEvalRun: (runId: string) => Promise<void>;
+  createTestSet: (body: {
+    name: string;
+    collectionId: string;
+    source?: TestSet["source"];
+  }) => Promise<TestSet>;
+  deleteTestSet: (testSetId: string) => Promise<void>;
   addTestCase: (
     testSetId: string,
     testCase: Omit<TestCase, "id">
@@ -316,6 +337,69 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCollections((prev) => prev.filter((c) => c.id !== id));
   };
 
+  const createCollectionIndex = async (
+    collectionId: string,
+    body: {
+      name: string;
+      chunkSize: number;
+      chunkOverlap: number;
+      embeddingModel: string;
+      setAsDefault?: boolean;
+    }
+  ): Promise<void> => {
+    if (backendConnected) {
+      await apiClient.createCollectionIndex(collectionId, body);
+      const updated = await apiClient.getCollection(collectionId);
+      setCollections((prev) => prev.map((c) => (c.id === collectionId ? updated : c)));
+      return;
+    }
+    setCollections((prev) =>
+      prev.map((c) =>
+        c.id === collectionId
+          ? {
+              ...c,
+              activeEmbeddingModel: body.embeddingModel,
+              indexes: [
+                {
+                  id: `idx-${Date.now()}`,
+                  name: body.name,
+                  chunkSize: body.chunkSize,
+                  chunkOverlap: body.chunkOverlap,
+                  embeddingModel: body.embeddingModel,
+                  dimension: body.embeddingModel.startsWith("local/") ? 384 : 1536,
+                  docCount: 0,
+                  chunkCount: 0,
+                  isDefault: body.setAsDefault ?? true,
+                  createdAt: new Date().toISOString(),
+                },
+                ...c.indexes.map((i) => ({ ...i, isDefault: false })),
+              ],
+            }
+          : c
+      )
+    );
+  };
+
+  const deleteDocument = async (collectionId: string, docId: string): Promise<void> => {
+    if (backendConnected) {
+      await apiClient.deleteDocument(collectionId, docId);
+      const updated = await apiClient.getCollection(collectionId);
+      setCollections((prev) => prev.map((c) => (c.id === collectionId ? updated : c)));
+      return;
+    }
+    setCollections((prev) =>
+      prev.map((c) =>
+        c.id === collectionId
+          ? {
+              ...c,
+              documentsCount: Math.max(0, c.documentsCount - 1),
+              documents: c.documents.filter((d) => d.id !== docId),
+            }
+          : c
+      )
+    );
+  };
+
   const addDocument = async (
     collectionId: string,
     file: File | { name: string; size: number }
@@ -486,6 +570,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
     setProviders((prev) => [...prev, newProv]);
     return newProv;
+  };
+
+  const addProviderModel = async (
+    providerId: string,
+    model: Provider["models"][number]
+  ): Promise<Provider> => {
+    if (backendConnected) {
+      const updated = await apiClient.addProviderModel(providerId, model);
+      setProviders((prev) => prev.map((p) => (p.id === providerId ? updated : p)));
+      return updated;
+    }
+    let updatedProv: Provider | undefined;
+    setProviders((prev) =>
+      prev.map((p) => {
+        if (p.id !== providerId) return p;
+        const nextModels = [...p.models.filter((m) => m.id !== model.id), model];
+        updatedProv = { ...p, models: nextModels, modelsCount: nextModels.length };
+        return updatedProv;
+      })
+    );
+    return updatedProv as Provider;
   };
 
   const probeProvider = async (body: {
@@ -670,6 +775,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setActiveJobs((prev) => prev.filter((j) => j.id !== `job-eval-${runId}`));
   };
 
+  const createTestSet = async (body: {
+    name: string;
+    collectionId: string;
+    source?: TestSet["source"];
+  }): Promise<TestSet> => {
+    if (backendConnected) {
+      const created = await apiClient.createTestSet(body);
+      setTestSets((prev) => [created, ...prev]);
+      return created;
+    }
+
+    const col = collections.find((c) => c.id === body.collectionId);
+    const created: TestSet = {
+      id: `ts-${Date.now()}`,
+      name: body.name.trim(),
+      collectionId: body.collectionId,
+      collectionName: col?.name || body.collectionId,
+      source: body.source || "manual",
+      caseCount: 0,
+      createdAt: new Date().toISOString(),
+      cases: [],
+    };
+    setTestSets((prev) => [created, ...prev]);
+    return created;
+  };
+
+  const deleteTestSet = async (testSetId: string): Promise<void> => {
+    if (backendConnected) {
+      await apiClient.deleteTestSet(testSetId);
+    }
+    setTestSets((prev) => prev.filter((ts) => ts.id !== testSetId));
+  };
+
   const addTestCase = async (
     testSetId: string,
     testCase: Omit<TestCase, "id">
@@ -710,7 +848,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     params: { count: number; model: string; commit?: boolean }
   ): Promise<TestCase[]> => {
     if (backendConnected) {
-      return apiClient.generateTestCases(testSetId, params);
+      const generated = await apiClient.generateTestCases(testSetId, params);
+      if (params.commit && generated.length > 0) {
+        setTestSets((prev) =>
+          prev.map((ts) =>
+            ts.id === testSetId
+              ? {
+                  ...ts,
+                  caseCount: ts.caseCount + generated.length,
+                  cases: [...generated, ...ts.cases],
+                }
+              : ts
+          )
+        );
+      }
+      return generated;
     }
     return [
       {
@@ -770,9 +922,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         refreshAll,
         addCollection,
         deleteCollection,
+        createCollectionIndex,
         addDocument,
+        deleteDocument,
         retryDocument,
         addProvider,
+        addProviderModel,
         probeProvider,
         deleteProvider,
         testProviderConnection,
@@ -781,6 +936,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         savePipelineConfig,
         createEvalRun,
         cancelEvalRun,
+        createTestSet,
+        deleteTestSet,
         addTestCase,
         deleteTestCase,
         generateTestCases,

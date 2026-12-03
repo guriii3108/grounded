@@ -8,6 +8,7 @@ import { EmptyState } from "../../components/domain/empty-state";
 import { Mascot } from "../../components/ui/mascot";
 import { Select } from "../../components/ui/select";
 import { formatRelativeTime } from "../../lib/format";
+import { buildProviderModels } from "../../lib/models";
 import { Collection } from "../../lib/types";
 import {
   ArrowDown,
@@ -81,7 +82,7 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "bas
 export default function CollectionsPage() {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
-  const { collections, providers, addCollection, loadSampleDataset } = useApp();
+  const { collections, providers, modelRoles, addCollection, loadSampleDataset } = useApp();
 
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
   const [searchQuery, setSearchQuery] = useState("");
@@ -93,7 +94,7 @@ export default function CollectionsPage() {
   // New collection form state
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [embeddingModel, setEmbeddingModel] = useState("openai/text-embedding-3-small");
+  const [embeddingModel, setEmbeddingModel] = useState("local/grounded-local-384");
 
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -186,19 +187,28 @@ export default function CollectionsPage() {
     };
   }, [collections]);
 
-  // Collect available embedding models
-  const embeddingModels = useMemo(
-    () =>
-      providers.flatMap((p) =>
-        p.models
-          .filter((m) => m.capabilities.includes("embedding"))
-          .map((m) => ({
-            id: `${p.type}/${m.id}`,
-            label: `${p.name} · ${m.name}`,
-          }))
-      ),
-    [providers]
-  );
+  // Collect available embedding models (always includes zero-key built-in local embedder)
+  const embeddingModels = useMemo(() => {
+    const providerModels = buildProviderModels(providers)
+      .filter((m) => m.capabilities.includes("embedding"))
+      .map((m) => ({
+        id: m.id,
+        label: `${m.providerName} · ${m.modelName}`,
+      }));
+    return [
+      ...providerModels,
+      {
+        id: "local/grounded-local-384",
+        label: "Builtin Local · grounded-local-384 (384d, zero-key)",
+      },
+    ];
+  }, [providers]);
+
+  const activeEmbeddingSelection = embeddingModels.some((m) => m.id === embeddingModel)
+    ? embeddingModel
+    : embeddingModels.some((m) => m.id === modelRoles.embedding)
+    ? modelRoles.embedding
+    : embeddingModels[0]?.id || "local/grounded-local-384";
 
   // Filter & sort collections
   const visibleCollections = useMemo(() => {
@@ -246,7 +256,7 @@ export default function CollectionsPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    const newCol = await addCollection(name.trim(), description.trim(), embeddingModel);
+    const newCol = await addCollection(name.trim(), description.trim(), activeEmbeddingSelection);
     setIsCreateOpen(false);
     setName("");
     setDescription("");
@@ -852,13 +862,25 @@ export default function CollectionsPage() {
           </div>
 
           <div>
-            <label htmlFor="collection-embed" className="block text-xs font-medium text-ink mb-1.5">
-              Embedding model
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label htmlFor="collection-embed" className="block text-xs font-medium text-ink">
+                Embedding model
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCreateOpen(false);
+                  router.push("/settings?tab=embeddings");
+                }}
+                className="text-[11px] font-medium text-mute hover:text-ink hover:underline underline-offset-4 cursor-pointer transition-colors"
+              >
+                Add / configure models →
+              </button>
+            </div>
             <Select
               id="collection-embed"
               mono
-              value={embeddingModel}
+              value={activeEmbeddingSelection}
               onChange={setEmbeddingModel}
               options={embeddingModels.map((m) => ({
                 value: m.id,

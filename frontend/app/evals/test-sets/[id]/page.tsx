@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState, Suspense } from "react";
+import React, { useMemo, useState, Suspense } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { useApp } from "../../../../lib/store/app-context";
 import { Portal } from "../../../../components/ui/portal";
 import { Select } from "../../../../components/ui/select";
 import { TestCase } from "../../../../lib/types";
+import { buildProviderModels } from "../../../../lib/models";
 import {
   ArrowLeft,
   Plus,
@@ -22,7 +23,8 @@ function TestSetDetailContent() {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
   const testSetId = params.id as string;
-  const { testSets, addTestCase, deleteTestCase, generateTestCases } = useApp();
+  const { testSets, providers, modelRoles, addTestCase, deleteTestCase, generateTestCases } =
+    useApp();
 
   const testSet = testSets.find((ts) => ts.id === testSetId);
 
@@ -30,8 +32,25 @@ function TestSetDetailContent() {
   const [isGenerateOpen, setIsGenerateOpen] = useState(false);
   const [isReviewOpen, setIsReviewOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
   const [generateCount, setGenerateCount] = useState("5");
-  const [generateModel, setGenerateModel] = useState("openai/gpt-4o");
+  const [generateModel, setGenerateModel] = useState("");
+
+  const generatorOptions = useMemo(() => {
+    return buildProviderModels(providers)
+      .filter((m) => m.capabilities.includes("chat") || m.capabilities.includes("judge"))
+      .map((m) => ({
+        value: m.id,
+        label: `${m.providerName} · ${m.modelName}`,
+        hint: m.id === modelRoles.chat ? "Default Generator" : m.providerType,
+      }));
+  }, [providers, modelRoles.chat]);
+
+  const resolvedGenerateModel = generatorOptions.some((o) => o.value === generateModel)
+    ? generateModel
+    : generatorOptions.find((o) => o.value === modelRoles.chat)?.value ||
+      generatorOptions[0]?.value ||
+      "";
 
   // New test case form state
   const [question, setQuestion] = useState("");
@@ -99,16 +118,23 @@ function TestSetDetailContent() {
   };
 
   const handleGeneratePreview = async () => {
+    setGenerateError(null);
+    if (!resolvedGenerateModel) {
+      setGenerateError("Configure a chat model in Settings first.");
+      return;
+    }
     setIsGenerating(true);
     try {
       const candidates = await generateTestCases(testSet.id, {
         count: parseInt(generateCount, 10) || 5,
-        model: generateModel,
+        model: resolvedGenerateModel,
         commit: false,
       });
       setGeneratedCandidates(candidates);
       setIsGenerateOpen(false);
       setIsReviewOpen(true);
+    } catch (err) {
+      setGenerateError(err instanceof Error ? err.message : "Failed to generate test cases.");
     } finally {
       setIsGenerating(false);
     }
@@ -372,6 +398,12 @@ function TestSetDetailContent() {
                 Samples chunks from this collection and uses an LLM to generate paired ground-truth questions and answers with source anchors.
               </p>
 
+              {generateError && (
+                <div className="p-3 rounded-[12px] border border-neg/30 bg-neg/5 text-neg leading-relaxed">
+                  {generateError}
+                </div>
+              )}
+
               <div className="space-y-4">
                 <div>
                   <label htmlFor="generate-count" className="block font-medium text-ink mb-1.5">
@@ -396,12 +428,10 @@ function TestSetDetailContent() {
                   <Select
                     id="generate-model"
                     mono
-                    value={generateModel}
+                    value={resolvedGenerateModel}
                     onChange={setGenerateModel}
-                    options={[
-                      { value: "openai/gpt-4o", label: "OpenAI · GPT-4o" },
-                      { value: "anthropic/claude-3-7-sonnet", label: "Anthropic · Claude 3.7 Sonnet" },
-                    ]}
+                    emptyText="No chat model configured in Settings"
+                    options={generatorOptions}
                   />
                 </div>
               </div>

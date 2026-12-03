@@ -7,6 +7,8 @@ import { useApp } from "../../../lib/store/app-context";
 import { StatusPill } from "../../../components/ui/status-pill";
 import { Mascot } from "../../../components/ui/mascot";
 import { Portal } from "../../../components/ui/portal";
+import { Select } from "../../../components/ui/select";
+import { buildProviderModels } from "../../../lib/models";
 import { formatRelativeTime } from "../../../lib/format";
 import {
   AlertTriangle,
@@ -27,7 +29,14 @@ function CollectionDetailContent() {
   const params = useParams();
   const router = useRouter();
   const reduceMotion = useReducedMotion();
-  const { collections, addDocument, retryDocument, deleteCollection } = useApp();
+  const {
+    collections,
+    providers,
+    addDocument,
+    retryDocument,
+    deleteCollection,
+    createCollectionIndex,
+  } = useApp();
 
   const collectionId = params.id as string;
   const collection = collections.find((c) => c.id === collectionId);
@@ -36,6 +45,10 @@ function CollectionDetailContent() {
   const [isDragging, setIsDragging] = useState(false);
   const [selectedFailedDoc, setSelectedFailedDoc] = useState<DocumentItem | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [isCreatingIndex, setIsCreatingIndex] = useState(false);
+  const [newIndexModel, setNewIndexModel] = useState("local/grounded-local-384");
+  const [newIndexChunkSize, setNewIndexChunkSize] = useState(512);
+  const [newIndexOverlap, setNewIndexOverlap] = useState(64);
 
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
 
@@ -53,6 +66,22 @@ function CollectionDetailContent() {
     dialog.addEventListener("close", onClose);
     return () => dialog.removeEventListener("close", onClose);
   }, []);
+
+  const embeddingOptions = useMemo(() => {
+    const providerModels = buildProviderModels(providers)
+      .filter((m) => m.capabilities.includes("embedding"))
+      .map((m) => ({
+        value: m.id,
+        label: `${m.providerName} · ${m.modelName}`,
+      }));
+    return [
+      ...providerModels,
+      {
+        value: "local/grounded-local-384",
+        label: "Builtin Local · grounded-local-384 (384d, zero-key)",
+      },
+    ];
+  }, [providers]);
 
   const docStats = useMemo(() => {
     if (!collection) return { ready: 0, processing: 0, failed: 0 };
@@ -369,15 +398,99 @@ function CollectionDetailContent() {
       {/* ── Tab: Indexes ────────────────────────────────────────── */}
       {activeTab === "indexes" && (
         <div className="space-y-6">
-          <div className="rounded-[18px] border border-hair bg-sunk/50 px-5 py-4 flex items-start gap-3 text-xs">
-            <Info className="w-4 h-4 text-ink shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <p className="font-medium text-ink">Indexes are immutable</p>
-              <p className="text-mute leading-relaxed">
-                Chunk sizes, overlaps, and embedding models define the vector space. Any change creates a new index so A/B evaluation comparisons remain apples-to-apples.
-              </p>
+          <div className="rounded-[18px] border border-hair bg-sunk/50 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
+            <div className="flex items-start gap-3">
+              <Info className="w-4 h-4 text-ink shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-medium text-ink">Indexes are immutable</p>
+                <p className="text-mute leading-relaxed">
+                  Chunk sizes, overlaps, and embedding models define the vector space. Any change creates a new index so A/B evaluation comparisons remain apples-to-apples.
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setIsCreatingIndex((prev) => !prev)}
+              className="inline-flex h-9 items-center px-4 rounded-full bg-ink text-paper text-xs font-medium cursor-pointer hover:opacity-90 transition-opacity shrink-0 self-start sm:self-auto"
+            >
+              {isCreatingIndex ? "Cancel" : "Bind new index"}
+            </button>
           </div>
+
+          {isCreatingIndex && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await createCollectionIndex(collection.id, {
+                  name: `${newIndexModel.split("/").pop()} ${newIndexChunkSize}/${newIndexOverlap}`,
+                  chunkSize: newIndexChunkSize,
+                  chunkOverlap: newIndexOverlap,
+                  embeddingModel: newIndexModel,
+                  setAsDefault: true,
+                });
+                setIsCreatingIndex(false);
+              }}
+              className="rounded-[22px] border border-hair-strong bg-card shadow-soft p-6 grid grid-cols-1 sm:grid-cols-4 gap-4 items-end text-xs"
+            >
+              <div className="sm:col-span-2">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label htmlFor="new-index-embed" className="block font-medium text-ink">
+                    Embedding model
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => router.push("/settings?tab=embeddings")}
+                    className="text-[11px] font-medium text-mute hover:text-ink hover:underline underline-offset-4 cursor-pointer transition-colors"
+                  >
+                    Add / configure models →
+                  </button>
+                </div>
+                <Select
+                  id="new-index-embed"
+                  mono
+                  value={newIndexModel}
+                  onChange={setNewIndexModel}
+                  options={embeddingOptions}
+                />
+              </div>
+              <div>
+                <label htmlFor="new-index-size" className="block font-medium text-ink mb-1.5">
+                  Chunk size
+                </label>
+                <input
+                  id="new-index-size"
+                  type="number"
+                  min={64}
+                  max={4096}
+                  value={newIndexChunkSize}
+                  onChange={(e) => setNewIndexChunkSize(parseInt(e.target.value, 10) || 512)}
+                  className="w-full h-10 px-3 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink font-mono-numbers outline-none focus:border-ink"
+                />
+              </div>
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <label htmlFor="new-index-overlap" className="block font-medium text-ink mb-1.5">
+                    Overlap
+                  </label>
+                  <input
+                    id="new-index-overlap"
+                    type="number"
+                    min={0}
+                    max={1024}
+                    value={newIndexOverlap}
+                    onChange={(e) => setNewIndexOverlap(parseInt(e.target.value, 10) || 0)}
+                    className="w-full h-10 px-3 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink font-mono-numbers outline-none focus:border-ink"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="inline-flex h-10 items-center px-4 rounded-full bg-ink text-paper text-xs font-medium cursor-pointer hover:opacity-90 transition-opacity shrink-0"
+                >
+                  Create & activate
+                </button>
+              </div>
+            </form>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {collection.indexes.map((idx) => (
@@ -522,23 +635,21 @@ function CollectionDetailContent() {
               </div>
 
               <div>
-                <span className="text-[11px] text-mute block">Error code</span>
+                <span className="text-[11px] text-mute block">Error summary</span>
                 <p className="font-mono-numbers text-xs text-neg font-medium mt-1">
-                  ERR_PDF_CORRUPT_STREAM
+                  {selectedFailedDoc.errorMessage?.split("\n")[0] || "Ingestion worker error"}
                 </p>
               </div>
 
               <div>
                 <span className="text-[11px] text-mute block">Worker traceback</span>
                 <pre className="p-4 rounded-[14px] bg-sunk border border-hair text-[11px] font-mono-numbers text-neg whitespace-pre-wrap leading-relaxed mt-1.5 overflow-x-auto">
-                  {selectedFailedDoc.errorMessage || "Unknown parser exception."}
-                  {"\n"}at PdfParser.extractStreams (parser/pdf.py:142)
-                  {"\n"}at IngestionWorker.process_chunks (worker/ingest.py:88)
+                  {selectedFailedDoc.errorMessage || "Unknown ingestion exception."}
                 </pre>
               </div>
             </div>
 
-            <div className="px-6 py-4 border-t border-hair bg-sunk/50 flex items-center justify-end gap-2.5">
+            <div className="px-6 py-4 border-t border-hair bg-sunk/50 flex flex-wrap items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setSelectedFailedDoc(null)}
@@ -546,10 +657,30 @@ function CollectionDetailContent() {
               >
                 Close
               </button>
+              {selectedFailedDoc.errorMessage?.includes("No configured provider found matching") && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await createCollectionIndex(collection.id, {
+                      name: "grounded-local-384 512/64",
+                      chunkSize: 512,
+                      chunkOverlap: 64,
+                      embeddingModel: "local/grounded-local-384",
+                      setAsDefault: true,
+                    });
+                    await retryDocument(collection.id, selectedFailedDoc.id);
+                    setSelectedFailedDoc(null);
+                  }}
+                  className="inline-flex h-9 items-center gap-1.5 px-4 rounded-full border border-hair-strong bg-card hover:bg-sunk text-ink font-medium cursor-pointer transition-colors"
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  <span>Use Builtin Local &amp; retry</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
-                  retryDocument(collection.id, selectedFailedDoc.id);
+                  void retryDocument(collection.id, selectedFailedDoc.id);
                   setSelectedFailedDoc(null);
                 }}
                 className="inline-flex h-9 items-center gap-1.5 px-4 rounded-full bg-ink text-paper font-medium cursor-pointer hover:opacity-90 transition-opacity"

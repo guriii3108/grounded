@@ -15,13 +15,29 @@ from app.providers.base import (
     ProviderTestResult,
 )
 
-EMBEDDING_HINTS = ("embed", "nomic", "bge", "mxbai", "e5-", "text-embedding")
+EMBEDDING_HINTS = (
+    "embed",
+    "nomic",
+    "bge",
+    "mxbai",
+    "e5-",
+    "text-embedding",
+    "jina-",
+    "voyage",
+    "gte-",
+    "snowflake-arctic",
+    "mistral-embed",
+    "gemini-embedding",
+)
+NON_CHAT_HINTS = ("whisper", "tts", "dall-e", "moderation", "audio", "speech", "playai", "orpheus")
 
 
 def _infer_capabilities(model_id: str) -> list[Capability]:
     lower = model_id.lower()
     if any(hint in lower for hint in EMBEDDING_HINTS):
         return ["embedding"]
+    if any(hint in lower for hint in NON_CHAT_HINTS):
+        return []
     return ["chat", "judge"]
 
 
@@ -100,7 +116,9 @@ class OpenAICompatibleAdapter(ProviderAdapter):
                     context_window=_infer_context_window(str(item["id"])),
                 )
                 for item in raw_models
-                if isinstance(item, dict) and item.get("id")
+                if isinstance(item, dict)
+                and item.get("id")
+                and _infer_capabilities(str(item["id"]))
             ]
         except httpx.HTTPError as exc:
             raise ProviderError(f"Failed to reach {self.api_base_url}: {exc}") from exc

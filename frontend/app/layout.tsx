@@ -33,9 +33,11 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col font-sans bg-[var(--bg)] text-[var(--ink)]">
         <AppProvider>
-          <Suspense fallback={<div className="h-screen w-screen bg-[var(--bg)]" />}>
-            <AppShell>{children}</AppShell>
-          </Suspense>
+          <AppShell>
+            <Suspense fallback={<div className="h-full w-full bg-[var(--bg)]" />}>
+              {children}
+            </Suspense>
+          </AppShell>
         </AppProvider>
       </body>
     </html>
