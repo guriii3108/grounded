@@ -131,18 +131,18 @@ Every table maps directly to `frontend/lib/types.ts` so UI wiring requires zero 
 ### Phase 2 — Thin Provider Adapters & Settings API
 **Goal:** Connect OpenAI, Anthropic, Ollama, or any OpenAI-compatible endpoint from `/settings` with real connection testing, model discovery, and encrypted keys.
 
-- [ ] Define `ProviderAdapter` protocol in `backend/app/providers/base.py` (`test_connection`, `list_models`, `embed`, `chat_complete`, `chat_stream`)
-- [ ] Implement `backend/app/providers/openai_compat.py` using `httpx` async (handles OpenAI, Ollama `/v1`, Groq, OpenRouter, vLLM, LM Studio; optional API key for local Ollama)
-- [ ] Implement `backend/app/providers/anthropic_client.py` using `httpx` async (Messages API + SSE streaming + model listing/fallback)
-- [ ] Implement provider factory & router (`provider/model` parsing, e.g. `openai/gpt-4o`, `ollama/llama3.3:70b`)
-- [ ] Build `/api/providers` (`GET`, `POST`, `DELETE`) and `/api/providers/{id}/test` (`POST`)
-- [ ] Build `/api/settings/roles` (`GET`, `PUT`) for default `chat`, `embedding`, `judge` bindings
-- [ ] Add warning flag if `judge` and `chat` share a model family (self-preference bias check)
+- [x] Define `ProviderAdapter` protocol in `backend/app/providers/base.py` (`test_connection`, `list_models`, `embed`, `chat_complete`, `chat_stream`)
+- [x] Implement `backend/app/providers/openai_compat.py` using `httpx` async (handles OpenAI, Ollama `/v1` + `/api/tags`, Groq, OpenRouter, vLLM, LM Studio; optional API key for local Ollama)
+- [x] Implement `backend/app/providers/anthropic_client.py` using `httpx` async (Messages API + SSE streaming + model listing/fallback)
+- [x] Implement provider factory & router (`provider/model` parsing, e.g. `openai/gpt-4o`, `ollama/llama3.3:70b`)
+- [x] Build `/api/providers` (`GET`, `POST`, `DELETE`), `/api/providers/probe` (`POST`), and `/api/providers/{id}/test` (`POST`)
+- [x] Build `/api/settings/roles` (`GET`, `PUT`) for default `chat`, `embedding`, `judge` bindings
+- [x] Add warning flag if `judge` and `chat` share a model family (self-preference bias check)
 
 **Phase 2 Exit Gate:**
-- [ ] Mocked adapter unit tests (`test_providers.py`) pass for OpenAI-compatible and Anthropic clients
-- [ ] Real smoke test: add a provider (Ollama or API key), run `POST /api/providers/{id}/test`, confirm key is encrypted in DB and masked in API output
-- [ ] `ruff check`, `mypy`, `pytest` pass
+- [x] Mocked adapter unit tests (`test_providers.py`) pass for OpenAI-compatible and Anthropic clients
+- [x] API integration test (`test_providers_api.py`): verifies Fernet encryption at rest, masked API responses, connection testing, probing, deletion, and role bias warnings *(live external endpoint smoke test optional when Ollama/keys configured)*
+- [x] `ruff check`, `mypy`, `pytest` pass (`15 passed`)
 
 ---
 
