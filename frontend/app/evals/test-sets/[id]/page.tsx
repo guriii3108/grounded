@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { useApp } from "../../../../lib/store/app-context";
 import { Portal } from "../../../../components/ui/portal";
+import { Select } from "../../../../components/ui/select";
 import { TestCase } from "../../../../lib/types";
 import {
   ArrowLeft,
@@ -28,6 +29,8 @@ function TestSetDetailContent() {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isGenerateOpen, setIsGenerateOpen] = useState(false);
   const [isReviewOpen, setIsReviewOpen] = useState(false);
+  const [generateCount, setGenerateCount] = useState("5");
+  const [generateModel, setGenerateModel] = useState("openai/gpt-4o");
 
   // New test case form state
   const [question, setQuestion] = useState("");
@@ -354,24 +357,35 @@ function TestSetDetailContent() {
 
               <div className="space-y-4">
                 <div>
-                  <label className="block font-medium text-ink mb-1.5">
+                  <label htmlFor="generate-count" className="block font-medium text-ink mb-1.5">
                     Number of test pairs
                   </label>
-                  <select className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink outline-none focus:border-ink transition-colors">
-                    <option value="5">5 Synthetic Questions</option>
-                    <option value="10">10 Synthetic Questions</option>
-                    <option value="20">20 Synthetic Questions</option>
-                  </select>
+                  <Select
+                    id="generate-count"
+                    value={generateCount}
+                    onChange={setGenerateCount}
+                    options={[
+                      { value: "5", label: "5 Synthetic Questions" },
+                      { value: "10", label: "10 Synthetic Questions" },
+                      { value: "20", label: "20 Synthetic Questions" },
+                    ]}
+                  />
                 </div>
 
                 <div>
-                  <label className="block font-medium text-ink mb-1.5">
+                  <label htmlFor="generate-model" className="block font-medium text-ink mb-1.5">
                     Generation model
                   </label>
-                  <select className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink font-mono-numbers outline-none focus:border-ink transition-colors">
-                    <option value="openai/gpt-4o">OpenAI · GPT-4o</option>
-                    <option value="anthropic/claude-3-7-sonnet">Anthropic · Claude 3.7 Sonnet</option>
-                  </select>
+                  <Select
+                    id="generate-model"
+                    mono
+                    value={generateModel}
+                    onChange={setGenerateModel}
+                    options={[
+                      { value: "openai/gpt-4o", label: "OpenAI · GPT-4o" },
+                      { value: "anthropic/claude-3-7-sonnet", label: "Anthropic · Claude 3.7 Sonnet" },
+                    ]}
+                  />
                 </div>
               </div>
 

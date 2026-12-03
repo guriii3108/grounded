@@ -49,9 +49,9 @@ export function ConfigDiff({ configA, configB, className }: ConfigDiffProps) {
 
   return (
     <div className={cn("text-xs", className)}>
-      <div className="flex items-center gap-2 text-[var(--muted)] mb-2">
-        <GitCompare className="w-3.5 h-3.5 text-[var(--accent)]" />
-        <span>
+      <div className="flex items-center gap-2 text-mute mb-2.5">
+        <GitCompare className="w-3.5 h-3.5 text-ink" />
+        <span className="font-medium text-ink">
           {diffs.length} parameter{diffs.length === 1 ? "" : "s"} changed
         </span>
       </div>

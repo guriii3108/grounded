@@ -6,6 +6,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useApp } from "../../lib/store/app-context";
 import { StatusPill } from "../../components/ui/status-pill";
 import { Portal } from "../../components/ui/portal";
+import { Select } from "../../components/ui/select";
 import { formatRelativeTime } from "../../lib/format";
 import {
   Layers,
@@ -472,70 +473,66 @@ export default function EvalsPage() {
                       <label htmlFor="eval-collection" className="block font-medium text-ink mb-1.5">
                         Target collection
                       </label>
-                      <select
+                      <Select
                         id="eval-collection"
                         value={collectionId}
-                        onChange={(e) => setCollectionId(e.target.value)}
-                        className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink outline-none focus:border-ink transition-colors"
-                      >
-                        {collections.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} ({c.documentsCount} docs, {c.chunksCount} chunks)
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setCollectionId}
+                        options={collections.map((c) => ({
+                          value: c.id,
+                          label: c.name,
+                          hint: `${c.documentsCount} docs · ${c.chunksCount.toLocaleString()} chunks`,
+                        }))}
+                      />
                     </div>
 
                     <div>
                       <label htmlFor="eval-testset" className="block font-medium text-ink mb-1.5">
                         Benchmark test set
                       </label>
-                      <select
+                      <Select
                         id="eval-testset"
                         value={testSetId}
-                        onChange={(e) => setTestSetId(e.target.value)}
-                        className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink outline-none focus:border-ink transition-colors"
-                      >
-                        {testSets.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name} ({t.cases.length} questions)
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setTestSetId}
+                        options={testSets.map((t) => ({
+                          value: t.id,
+                          label: t.name,
+                          hint: `${t.cases.length} questions`,
+                        }))}
+                      />
                     </div>
 
                     <div>
                       <label htmlFor="eval-config" className="block font-medium text-ink mb-1.5">
                         Pipeline configuration
                       </label>
-                      <select
+                      <Select
                         id="eval-config"
+                        mono
                         value={configId}
-                        onChange={(e) => setConfigId(e.target.value)}
-                        className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink font-mono-numbers outline-none focus:border-ink transition-colors"
-                      >
-                        {configs.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} · {c.retrieval_mode} (top_k={c.top_k})
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setConfigId}
+                        options={configs.map((c) => ({
+                          value: c.id,
+                          label: c.name,
+                          hint: `${c.retrieval_mode} · top_k=${c.top_k}`,
+                        }))}
+                      />
                     </div>
 
                     <div>
                       <label htmlFor="eval-judge" className="block font-medium text-ink mb-1.5">
                         LLM judge model
                       </label>
-                      <select
+                      <Select
                         id="eval-judge"
+                        mono
                         value={judgeModel}
-                        onChange={(e) => setJudgeModel(e.target.value)}
-                        className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink font-mono-numbers outline-none focus:border-ink transition-colors"
-                      >
-                        <option value="anthropic/claude-3-7-sonnet">Claude 3.7 Sonnet (Recommended)</option>
-                        <option value="openai/gpt-4o">OpenAI GPT-4o</option>
-                        <option value="ollama/llama3.3:70b">Ollama Llama 3.3 70B (Local)</option>
-                      </select>
+                        onChange={setJudgeModel}
+                        options={[
+                          { value: "anthropic/claude-3-7-sonnet", label: "Claude 3.7 Sonnet", hint: "Recommended" },
+                          { value: "openai/gpt-4o", label: "OpenAI GPT-4o" },
+                          { value: "ollama/llama3.3:70b", label: "Ollama Llama 3.3 70B", hint: "Local" },
+                        ]}
+                      />
                     </div>
 
                     {/* Preflight Estimate Card */}
