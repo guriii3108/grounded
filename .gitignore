@@ -18,3 +18,13 @@ yarn-error.log*
 # OS Files
 .DS_Store
 Thumbs.db
+
+# Python / Backend
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+backend/uploads/
