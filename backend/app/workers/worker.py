@@ -1,8 +1,15 @@
+import logging
 from typing import Any
 
+from arq import create_pool
 from arq.connections import RedisSettings
+from fastapi import BackgroundTasks
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
+from app.core.database import AsyncSessionLocal
+from app.workers.ingest_task import ingest_document_task, run_ingestion_job
+
+logger = logging.getLogger(__name__)
 
 
 async def startup(ctx: dict[str, Any]) -> None:
@@ -20,8 +27,32 @@ async def ping_worker(ctx: dict[str, Any]) -> str:
     return "pong"
 
 
+async def _run_local_ingestion(document_id: str, job_id: str | None, settings: Settings) -> None:
+    async with AsyncSessionLocal() as db:
+        await run_ingestion_job(db, document_id=document_id, job_id=job_id, settings=settings)
+
+
+async def enqueue_ingestion(
+    document_id: str,
+    job_id: str | None,
+    background_tasks: BackgroundTasks,
+    settings: Settings,
+) -> None:
+    """Enqueue ingestion on Redis/arq; fall back to FastAPI BackgroundTasks if Redis is offline."""
+    try:
+        pool = await create_pool(RedisSettings.from_dsn(settings.redis_url))
+        try:
+            await pool.enqueue_job("ingest_document_task", document_id, job_id)
+            return
+        finally:
+            await pool.aclose()
+    except Exception as exc:
+        logger.info("Redis unavailable (%s); running ingestion via local BackgroundTasks.", exc)
+        background_tasks.add_task(_run_local_ingestion, document_id, job_id, settings)
+
+
 class WorkerSettings:
-    functions = [ping_worker]
+    functions = [ping_worker, ingest_document_task]
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)

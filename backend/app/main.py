@@ -5,7 +5,9 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.collections import router as collections_router
 from app.api.health import router as health_router
+from app.api.jobs import router as jobs_router
 from app.api.providers import router as providers_router
 from app.core.config import get_settings
 from app.core.logging import RequestIdMiddleware, configure_logging
@@ -41,6 +43,8 @@ def create_app() -> FastAPI:
 
     app.include_router(health_router, prefix="/api")
     app.include_router(providers_router, prefix="/api")
+    app.include_router(collections_router, prefix="/api")
+    app.include_router(jobs_router, prefix="/api")
     return app
 
 

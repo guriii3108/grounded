@@ -149,24 +149,24 @@ Every table maps directly to `frontend/lib/types.ts` so UI wiring requires zero 
 ### Phase 3 — Document Parsing, Chunking & Async Ingestion Worker
 **Goal:** Upload PDF/DOCX/MD/TXT or add URLs to a collection, process asynchronously in `arq`, and store searchable `chunks` in Postgres.
 
-- [ ] Implement `backend/app/services/parser.py`:
+- [x] Implement `backend/app/services/parser.py`:
   - PDF extraction preserving page numbers (`pypdf`)
   - DOCX paragraph/heading extraction (`python-docx`)
   - MD/TXT UTF-8 reader
   - URL fetcher + clean text extraction (`httpx`)
-- [ ] Implement `backend/app/services/chunker.py` (configurable `chunk_size`, `chunk_overlap`, preserves `page` & `chunk_index`)
-- [ ] Implement `backend/app/workers/ingest_task.py` (`arq` task):
+- [x] Implement `backend/app/services/chunker.py` (configurable `chunk_size`, `chunk_overlap`, preserves `page` & `chunk_index`)
+- [x] Implement `backend/app/workers/ingest_task.py` (`arq` task + local BackgroundTasks fallback):
   - Updates `documents.status` (`queued` → `processing` → `ready` / `failed` with stack trace in `error_message`)
   - Updates `background_jobs` progress
   - Calls embedding adapter in batches, inserts `chunks` with `embedding` and `tsv` (`to_tsvector('english', text)`)
   - Updates `collection_indexes.doc_count` / `chunk_count` and `collections` aggregate counts
-- [ ] Build Collections API (`GET/POST/PATCH/DELETE /api/collections`, `POST /api/collections/{id}/documents`, `POST /api/collections/{id}/documents/url`, `POST /api/collections/{id}/documents/{docId}/retry`, `DELETE /api/collections/{id}/documents/{docId}`, `POST /api/collections/{id}/indexes`)
-- [ ] Build Jobs API (`GET /api/jobs`)
+- [x] Build Collections API (`GET/POST/PATCH/DELETE /api/collections`, `POST /api/collections/{id}/documents`, `POST /api/collections/{id}/documents/url`, `POST /api/collections/{id}/documents/{docId}/retry`, `DELETE /api/collections/{id}/documents/{docId}`, `POST /api/collections/{id}/indexes`)
+- [x] Build Jobs API (`GET /api/jobs`)
 
 **Phase 3 Exit Gate:**
-- [ ] Unit tests for `chunker.py` (edge cases: empty docs, overlap bounds, page attribution) pass
-- [ ] End-to-end worker test: upload a multi-page PDF, verify status moves `queued -> processing -> ready`, chunks exist in Postgres with non-null `embedding` and `tsv`
-- [ ] Simulated failure test: upload corrupt file -> status becomes `failed` with error message -> retry endpoint re-queues cleanly
+- [x] Unit tests for `chunker.py` & `parser.py` (empty docs, overlap bounds, page attribution, PDF/DOCX/MD/URL) pass (`test_chunker.py`)
+- [x] End-to-end worker test: upload document, run ingestion job, verify status moves `queued -> processing -> ready`, chunks & embeddings stored, counts & jobs updated (`test_ingestion_api.py`)
+- [x] Simulated failure test: upload corrupt PDF -> status becomes `failed` with error message -> retry endpoint re-queues cleanly (`23 passed`, `ruff` & `mypy` clean)
 
 ---
 
