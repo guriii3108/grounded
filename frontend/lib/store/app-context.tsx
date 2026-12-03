@@ -1,24 +1,44 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
-  Collection,
-  Provider,
-  PipelineConfig,
-  TestSet,
-  EvalRun,
   BackgroundJob,
+  Collection,
   DocumentItem,
+  EvalRun,
+  PipelineConfig,
+  Provider,
+  ProviderType,
   TestCase,
+  TestSet,
 } from "../types";
 import {
-  initialCollections,
-  initialProviders,
-  pipelineConfigs as initialConfigs,
-  initialTestSets,
-  initialEvalRuns,
   initialActiveJobs,
+  initialCollections,
+  initialEvalRuns,
+  initialProviders,
+  initialTestSets,
+  pipelineConfigs as initialConfigs,
 } from "../data/mock-data";
+import { apiClient, ProviderProbeResponse } from "../api/client";
+
+export interface AddProviderInput {
+  name: string;
+  type: ProviderType;
+  baseUrl: string;
+  apiKey?: string;
+  apiKeyMasked?: string;
+  status?: Provider["status"];
+  latencyMs?: number;
+  models?: Provider["models"];
+}
 
 interface AppContextType {
   collections: Collection[];
@@ -27,31 +47,60 @@ interface AppContextType {
   testSets: TestSet[];
   evalRuns: EvalRun[];
   activeJobs: BackgroundJob[];
+  backendConnected: boolean;
+  isHydrating: boolean;
   theme: "dark" | "light";
   toggleTheme: () => void;
   sidebarCollapsed: boolean;
   setSidebarCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
   commandPaletteOpen: boolean;
   setCommandPaletteOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  addCollection: (name: string, description: string, embeddingModel: string) => Collection;
-  deleteCollection: (id: string) => void;
-  addDocument: (collectionId: string, file: File | { name: string; size: number }) => void;
-  retryDocument: (collectionId: string, docId: string) => void;
-  addProvider: (provider: Omit<Provider, "id" | "modelsCount">) => void;
-  testProviderConnection: (providerId: string) => Promise<{ success: boolean; latencyMs: number }>;
+  refreshAll: () => Promise<void>;
+  addCollection: (
+    name: string,
+    description: string,
+    embeddingModel: string
+  ) => Promise<Collection>;
+  deleteCollection: (id: string) => Promise<void>;
+  addDocument: (
+    collectionId: string,
+    file: File | { name: string; size: number }
+  ) => Promise<void>;
+  retryDocument: (collectionId: string, docId: string) => Promise<void>;
+  addProvider: (provider: AddProviderInput) => Promise<Provider>;
+  probeProvider: (body: {
+    type: ProviderType;
+    baseUrl: string;
+    apiKey?: string;
+  }) => Promise<ProviderProbeResponse>;
+  deleteProvider: (providerId: string) => Promise<void>;
+  testProviderConnection: (
+    providerId: string
+  ) => Promise<{ success: boolean; latencyMs: number }>;
   modelRoles: { chat: string; embedding: string; judge: string };
-  updateModelRoles: (roles: Partial<{ chat: string; embedding: string; judge: string }>) => void;
-  savePipelineConfig: (cfg: Omit<PipelineConfig, "id">) => PipelineConfig;
+  updateModelRoles: (
+    roles: Partial<{ chat: string; embedding: string; judge: string }>
+  ) => Promise<void>;
+  savePipelineConfig: (
+    cfg: Omit<PipelineConfig, "id">
+  ) => Promise<PipelineConfig>;
   createEvalRun: (params: {
     collectionId: string;
     testSetId: string;
     configId: string;
     judgeModel: string;
-  }) => EvalRun;
-  cancelEvalRun: (runId: string) => void;
-  addTestCase: (testSetId: string, testCase: Omit<TestCase, "id">) => void;
-  deleteTestCase: (testSetId: string, caseId: string) => void;
-  loadSampleDataset: () => void;
+  }) => Promise<EvalRun>;
+  cancelEvalRun: (runId: string) => Promise<void>;
+  addTestCase: (
+    testSetId: string,
+    testCase: Omit<TestCase, "id">
+  ) => Promise<TestCase>;
+  deleteTestCase: (testSetId: string, caseId: string) => Promise<void>;
+  generateTestCases: (
+    testSetId: string,
+    params: { count: number; model: string; commit?: boolean }
+  ) => Promise<TestCase[]>;
+  loadSampleDataset: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | null>(null);
@@ -63,6 +112,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [testSets, setTestSets] = useState<TestSet[]>(initialTestSets);
   const [evalRuns, setEvalRuns] = useState<EvalRun[]>(initialEvalRuns);
   const [activeJobs, setActiveJobs] = useState<BackgroundJob[]>(initialActiveJobs);
+  const [backendConnected, setBackendConnected] = useState(false);
+  const [isHydrating, setIsHydrating] = useState(true);
+
   const [theme, setTheme] = useState<"dark" | "light">("light");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -72,6 +124,87 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     embedding: "openai/text-embedding-3-small",
     judge: "anthropic/claude-3-7-sonnet",
   });
+
+  const hadActiveJobsRef = useRef(false);
+
+  const refreshAll = useCallback(async () => {
+    const [cols, provs, cfgs, ts, runs, roles, jobs] = await Promise.all([
+      apiClient.listCollections(),
+      apiClient.listProviders(),
+      apiClient.listPipelineConfigs(),
+      apiClient.listTestSets(),
+      apiClient.listEvalRuns(),
+      apiClient.getModelRoles(),
+      apiClient.listJobs(),
+    ]);
+    setCollections(cols);
+    setProviders(provs);
+    setConfigs(cfgs);
+    setTestSets(ts);
+    setEvalRuns(runs);
+    setModelRoles({
+      chat: roles.chat,
+      embedding: roles.embedding,
+      judge: roles.judge,
+    });
+    setActiveJobs(jobs);
+  }, []);
+
+  // Hydrate from FastAPI backend on mount (fallback gracefully to mock data if offline)
+  useEffect(() => {
+    let active = true;
+    const init = async () => {
+      try {
+        const health = await apiClient.checkHealth();
+        if (!active) return;
+        if (health) {
+          setBackendConnected(true);
+          await refreshAll();
+        } else {
+          setBackendConnected(false);
+        }
+      } catch {
+        if (active) setBackendConnected(false);
+      } finally {
+        if (active) setIsHydrating(false);
+      }
+    };
+    void init();
+    return () => {
+      active = false;
+    };
+  }, [refreshAll]);
+
+  // Poll jobs & live entities while backend has running jobs
+  useEffect(() => {
+    if (!backendConnected) return;
+
+    if (activeJobs.length === 0) {
+      if (hadActiveJobsRef.current) {
+        hadActiveJobsRef.current = false;
+        void refreshAll();
+      }
+      return;
+    }
+
+    hadActiveJobsRef.current = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const [jobs, cols, runs] = await Promise.all([
+          apiClient.listJobs(),
+          apiClient.listCollections(),
+          apiClient.listEvalRuns(),
+        ]);
+        setActiveJobs(jobs);
+        setCollections(cols);
+        setEvalRuns(runs);
+      } catch {
+        /* transient poll error */
+      }
+    }, 1500);
+
+    return () => window.clearInterval(timer);
+  }, [backendConnected, activeJobs.length, refreshAll]);
 
   // Restore persisted theme on mount without hydration mismatch
   useEffect(() => {
@@ -102,12 +235,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Global keyboard shortcuts (⌘K for palette, [ for sidebar)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // ⌘K or Ctrl+K opens command palette
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCommandPaletteOpen((prev) => !prev);
       }
-      // [ toggles sidebar (when not focused in an input)
       if (
         e.key === "[" &&
         !["INPUT", "TEXTAREA"].includes((e.target as HTMLElement)?.tagName)
@@ -115,7 +246,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         e.preventDefault();
         setSidebarCollapsed((prev) => !prev);
       }
-      // Esc closes command palette
       if (e.key === "Escape") {
         setCommandPaletteOpen(false);
       }
@@ -136,7 +266,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const addCollection = (name: string, description: string, embeddingModel: string) => {
+  const addCollection = async (
+    name: string,
+    description: string,
+    embeddingModel: string
+  ): Promise<Collection> => {
+    if (backendConnected) {
+      const created = await apiClient.createCollection({
+        name,
+        description,
+        embeddingModel: embeddingModel || "openai/text-embedding-3-small",
+      });
+      setCollections((prev) => [created, ...prev]);
+      return created;
+    }
+
     const newCol: Collection = {
       id: `col-${Date.now()}`,
       name,
@@ -165,11 +309,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return newCol;
   };
 
-  const deleteCollection = (id: string) => {
+  const deleteCollection = async (id: string): Promise<void> => {
+    if (backendConnected) {
+      await apiClient.deleteCollection(id);
+    }
     setCollections((prev) => prev.filter((c) => c.id !== id));
   };
 
-  const addDocument = (collectionId: string, file: File | { name: string; size: number }) => {
+  const addDocument = async (
+    collectionId: string,
+    file: File | { name: string; size: number }
+  ): Promise<void> => {
+    if (backendConnected && file instanceof File) {
+      const uploaded = await apiClient.uploadDocument(collectionId, file);
+      setCollections((prev) =>
+        prev.map((col) =>
+          col.id === collectionId
+            ? {
+                ...col,
+                documentsCount: col.documentsCount + 1,
+                documents: [uploaded, ...col.documents],
+              }
+            : col
+        )
+      );
+      const jobs = await apiClient.listJobs();
+      setActiveJobs(jobs);
+      return;
+    }
+
     const ext = file.name.split(".").pop()?.toLowerCase() || "txt";
     const docType: DocumentItem["type"] = ["pdf", "docx", "md", "txt"].includes(ext)
       ? (ext as DocumentItem["type"])
@@ -199,7 +367,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       })
     );
 
-    // Add to active jobs
     const newJob: BackgroundJob = {
       id: `job-ingest-${newDocId}`,
       type: "ingestion",
@@ -211,7 +378,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
     setActiveJobs((prev) => [newJob, ...prev]);
 
-    // Simulate ingestion progress
     setTimeout(() => {
       setCollections((prev) =>
         prev.map((col) => {
@@ -231,7 +397,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }, 4000);
   };
 
-  const retryDocument = (collectionId: string, docId: string) => {
+  const retryDocument = async (collectionId: string, docId: string): Promise<void> => {
+    if (backendConnected) {
+      const updated = await apiClient.retryDocument(collectionId, docId);
+      setCollections((prev) =>
+        prev.map((col) =>
+          col.id === collectionId
+            ? {
+                ...col,
+                documents: col.documents.map((d) => (d.id === docId ? updated : d)),
+              }
+            : col
+        )
+      );
+      const jobs = await apiClient.listJobs();
+      setActiveJobs(jobs);
+      return;
+    }
+
     setCollections((prev) =>
       prev.map((col) => {
         if (col.id !== collectionId) return col;
@@ -268,16 +451,83 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }, 2500);
   };
 
-  const addProvider = (provider: Omit<Provider, "id" | "modelsCount">) => {
+  const addProvider = async (provider: AddProviderInput): Promise<Provider> => {
+    if (backendConnected) {
+      const created = await apiClient.createProvider({
+        name: provider.name,
+        type: provider.type,
+        baseUrl: provider.baseUrl,
+        apiKey: provider.apiKey ?? "",
+        models: provider.models,
+      });
+      setProviders((prev) => [...prev, created]);
+      return created;
+    }
+
+    const models = provider.models ?? [
+      {
+        id: `${provider.type}-default-chat`,
+        name: `${provider.name} Chat`,
+        capabilities: ["chat", "judge"],
+      },
+    ];
     const newProv: Provider = {
-      ...provider,
       id: `prov-${Date.now()}`,
-      modelsCount: provider.models.length,
+      name: provider.name,
+      type: provider.type,
+      baseUrl: provider.baseUrl,
+      apiKeyMasked:
+        provider.apiKeyMasked ??
+        (provider.apiKey ? `••••sk-${provider.apiKey.slice(-4)}` : "local-no-key"),
+      status: provider.status ?? "connected",
+      latencyMs: provider.latencyMs ?? 110,
+      modelsCount: models.length,
+      models,
     };
     setProviders((prev) => [...prev, newProv]);
+    return newProv;
   };
 
-  const testProviderConnection = async (providerId: string): Promise<{ success: boolean; latencyMs: number }> => {
+  const probeProvider = async (body: {
+    type: ProviderType;
+    baseUrl: string;
+    apiKey?: string;
+  }): Promise<ProviderProbeResponse> => {
+    if (backendConnected) {
+      return apiClient.probeProvider(body);
+    }
+    await new Promise((r) => setTimeout(r, 450));
+    return { success: true, latencyMs: 55, models: [] };
+  };
+
+  const deleteProvider = async (providerId: string): Promise<void> => {
+    if (backendConnected) {
+      await apiClient.deleteProvider(providerId);
+    }
+    setProviders((prev) => prev.filter((p) => p.id !== providerId));
+  };
+
+  const testProviderConnection = async (
+    providerId: string
+  ): Promise<{ success: boolean; latencyMs: number }> => {
+    if (backendConnected) {
+      const result = await apiClient.testProvider(providerId);
+      setProviders((prev) =>
+        prev.map((p) =>
+          p.id === providerId
+            ? {
+                ...p,
+                status: result.status,
+                latencyMs: result.latencyMs,
+                modelsCount: result.modelsCount,
+                models: result.models,
+              }
+            : p
+        )
+      );
+      return { success: result.success, latencyMs: result.latencyMs };
+    }
+
     await new Promise((r) => setTimeout(r, 600));
     const latency = Math.floor(Math.random() * 80) + 40;
     setProviders((prev) =>
@@ -288,11 +538,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return { success: true, latencyMs: latency };
   };
 
-  const updateModelRoles = (roles: Partial<{ chat: string; embedding: string; judge: string }>) => {
+  const updateModelRoles = async (
+    roles: Partial<{ chat: string; embedding: string; judge: string }>
+  ): Promise<void> => {
+    if (backendConnected) {
+      const updated = await apiClient.updateModelRoles(roles);
+      setModelRoles({
+        chat: updated.chat,
+        embedding: updated.embedding,
+        judge: updated.judge,
+      });
+      return;
+    }
     setModelRoles((prev) => ({ ...prev, ...roles }));
   };
 
-  const savePipelineConfig = (cfg: Omit<PipelineConfig, "id">): PipelineConfig => {
+  const savePipelineConfig = async (
+    cfg: Omit<PipelineConfig, "id">
+  ): Promise<PipelineConfig> => {
+    if (backendConnected) {
+      const created = await apiClient.createPipelineConfig(cfg);
+      setConfigs((prev) => [created, ...prev]);
+      return created;
+    }
+
     const newCfg: PipelineConfig = {
       ...cfg,
       id: `cfg-${Date.now()}`,
@@ -301,7 +570,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return newCfg;
   };
 
-  const createEvalRun = ({
+  const createEvalRun = async ({
     collectionId,
     testSetId,
     configId,
@@ -311,7 +580,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     testSetId: string;
     configId: string;
     judgeModel: string;
-  }): EvalRun => {
+  }): Promise<EvalRun> => {
+    if (backendConnected) {
+      const created = await apiClient.createEvalRun({
+        collectionId,
+        testSetId,
+        configId,
+        judgeModel,
+      });
+      setEvalRuns((prev) => [created, ...prev]);
+      const jobs = await apiClient.listJobs();
+      setActiveJobs(jobs);
+      return created;
+    }
+
     const col = collections.find((c) => c.id === collectionId) || collections[0];
     const ts = testSets.find((t) => t.id === testSetId) || testSets[0];
     const cfg = configs.find((c) => c.id === configId) || configs[0];
@@ -358,7 +640,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setEvalRuns((prev) =>
         prev.map((r) =>
           r.id === newRunId
-            ? { ...r, status: "completed", progressPercent: 100, completedAt: new Date().toISOString() }
+            ? {
+                ...r,
+                status: "completed",
+                progressPercent: 100,
+                completedAt: new Date().toISOString(),
+              }
             : r
         )
       );
@@ -368,25 +655,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return newRun;
   };
 
-  const cancelEvalRun = (runId: string) => {
+  const cancelEvalRun = async (runId: string): Promise<void> => {
+    if (backendConnected) {
+      const updated = await apiClient.cancelEvalRun(runId);
+      setEvalRuns((prev) => prev.map((r) => (r.id === runId ? updated : r)));
+      const jobs = await apiClient.listJobs();
+      setActiveJobs(jobs);
+      return;
+    }
+
     setEvalRuns((prev) =>
       prev.map((r) => (r.id === runId ? { ...r, status: "cancelled" } : r))
     );
     setActiveJobs((prev) => prev.filter((j) => j.id !== `job-eval-${runId}`));
   };
 
-  const addTestCase = (testSetId: string, testCase: Omit<TestCase, "id">) => {
-    const newCase: TestCase = { ...testCase, id: `tc-${Date.now()}` };
+  const addTestCase = async (
+    testSetId: string,
+    testCase: Omit<TestCase, "id">
+  ): Promise<TestCase> => {
+    const created: TestCase = backendConnected
+      ? await apiClient.addTestCase(testSetId, testCase)
+      : { ...testCase, id: `tc-${Date.now()}` };
+
     setTestSets((prev) =>
       prev.map((ts) =>
         ts.id === testSetId
-          ? { ...ts, caseCount: ts.caseCount + 1, cases: [newCase, ...ts.cases] }
+          ? { ...ts, caseCount: ts.caseCount + 1, cases: [created, ...ts.cases] }
           : ts
       )
     );
+    return created;
   };
 
-  const deleteTestCase = (testSetId: string, caseId: string) => {
+  const deleteTestCase = async (testSetId: string, caseId: string): Promise<void> => {
+    if (backendConnected) {
+      await apiClient.deleteTestCase(testSetId, caseId);
+    }
     setTestSets((prev) =>
       prev.map((ts) =>
         ts.id === testSetId
@@ -400,7 +705,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const loadSampleDataset = () => {
+  const generateTestCases = async (
+    testSetId: string,
+    params: { count: number; model: string; commit?: boolean }
+  ): Promise<TestCase[]> => {
+    if (backendConnected) {
+      return apiClient.generateTestCases(testSetId, params);
+    }
+    return [
+      {
+        id: "cand-1",
+        question: "What were Microsoft's total commercial cloud revenues for Q4?",
+        expectedAnswer:
+          "Commercial cloud revenue reached $38.9 billion, an increase of 21% year-over-year.",
+        sourceChunkId: "chk-msft-cloud-rev",
+        docName: "Microsoft_FY2025_Annual_Report.pdf",
+        page: 29,
+        snippet:
+          "Commercial cloud revenue was $38.9 billion, up 21% (up 22% in constant currency).",
+      },
+      {
+        id: "cand-2",
+        question:
+          "Did Alphabet disclose any regulatory fines regarding search dominance in the US antitrust trial?",
+        expectedAnswer:
+          "Alphabet reported ongoing remedies hearings in US v. Google, with potential structural relief pending judge determination.",
+        sourceChunkId: "chk-goog-legal-remedies",
+        docName: "Alphabet_2025_10K.pdf",
+        page: 62,
+        snippet:
+          "In August 2024, the court issued its liability decision finding violations of Section 2 of the Sherman Act.",
+      },
+    ];
+  };
+
+  const loadSampleDataset = async (): Promise<void> => {
+    if (backendConnected) {
+      await apiClient.seedSampleDataset();
+      await refreshAll();
+      return;
+    }
     setCollections(initialCollections);
     setTestSets(initialTestSets);
     setEvalRuns(initialEvalRuns);
@@ -415,17 +759,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         testSets,
         evalRuns,
         activeJobs,
+        backendConnected,
+        isHydrating,
         theme,
         toggleTheme,
         sidebarCollapsed,
         setSidebarCollapsed,
         commandPaletteOpen,
         setCommandPaletteOpen,
+        refreshAll,
         addCollection,
         deleteCollection,
         addDocument,
         retryDocument,
         addProvider,
+        probeProvider,
+        deleteProvider,
         testProviderConnection,
         modelRoles,
         updateModelRoles,
@@ -434,6 +783,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         cancelEvalRun,
         addTestCase,
         deleteTestCase,
+        generateTestCases,
         loadSampleDataset,
       }}
     >

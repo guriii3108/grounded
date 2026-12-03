@@ -34,7 +34,7 @@ function RunDetailContent() {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
   const runId = params.id as string;
-  const { evalRuns } = useApp();
+  const { evalRuns, cancelEvalRun } = useApp();
 
   const run = evalRuns.find((r) => r.id === runId);
 
@@ -135,6 +135,16 @@ function RunDetailContent() {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            {(run.status === "running" || run.status === "queued") && (
+              <button
+                type="button"
+                onClick={() => void cancelEvalRun(run.id)}
+                className="inline-flex h-10 items-center gap-2 px-4 rounded-full border border-neg/30 bg-card hover:bg-[var(--negative-subtle)] text-neg text-xs font-medium transition-colors cursor-pointer"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                <span>Cancel run</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => router.push(`/compare?a=${run.id}`)}

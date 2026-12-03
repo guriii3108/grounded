@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { useApp } from "../../lib/store/app-context";
 import { EmptyState } from "../../components/domain/empty-state";
 import { Mascot } from "../../components/ui/mascot";
+import { Select } from "../../components/ui/select";
 import { formatRelativeTime } from "../../lib/format";
 import { Collection } from "../../lib/types";
 import {
@@ -242,10 +243,10 @@ export default function CollectionsPage() {
     }
   };
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    const newCol = addCollection(name.trim(), description.trim(), embeddingModel);
+    const newCol = await addCollection(name.trim(), description.trim(), embeddingModel);
     setIsCreateOpen(false);
     setName("");
     setDescription("");
@@ -854,18 +855,16 @@ export default function CollectionsPage() {
             <label htmlFor="collection-embed" className="block text-xs font-medium text-ink mb-1.5">
               Embedding model
             </label>
-            <select
+            <Select
               id="collection-embed"
+              mono
               value={embeddingModel}
-              onChange={(e) => setEmbeddingModel(e.target.value)}
-              className="w-full h-10 px-3 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink font-mono-numbers outline-none focus:border-ink transition-colors"
-            >
-              {embeddingModels.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+              onChange={setEmbeddingModel}
+              options={embeddingModels.map((m) => ({
+                value: m.id,
+                label: m.label,
+              }))}
+            />
             <p className="flex items-center gap-1.5 text-[11px] text-faint mt-2">
               <Sparkles className="w-3 h-3 shrink-0" />
               <span>Chunking and dimensions bind to an immutable index.</span>

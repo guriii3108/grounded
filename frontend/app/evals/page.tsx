@@ -62,9 +62,9 @@ export default function EvalsPage() {
     };
   }, [evalRuns, testSets]);
 
-  const handleStartRun = (e: React.FormEvent) => {
+  const handleStartRun = async (e: React.FormEvent) => {
     e.preventDefault();
-    const run = createEvalRun({
+    const run = await createEvalRun({
       collectionId,
       testSetId,
       configId,

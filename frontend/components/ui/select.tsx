@@ -51,6 +51,7 @@ export function Select({
   const menuRef = useRef<HTMLDivElement>(null);
 
   const [open, setOpen] = useState(false);
+  const [portalTarget, setPortalTarget] = useState<Element | null>(null);
   const [coords, setCoords] = useState<{
     top?: number;
     bottom?: number;
@@ -99,6 +100,7 @@ export function Select({
   const openMenu = () => {
     const idx = options.findIndex((o) => o.value === value);
     setHighlightedIndex(idx >= 0 ? idx : 0);
+    setPortalTarget(triggerRef.current?.closest("dialog") ?? null);
     updatePosition();
     setOpen(true);
   };
@@ -204,7 +206,7 @@ export function Select({
         />
       </button>
 
-      <Portal>
+      <Portal container={portalTarget}>
         <AnimatePresence>
           {open && (
             <motion.div

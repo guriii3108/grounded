@@ -6,7 +6,8 @@ import { useApp } from "../../lib/store/app-context";
 import { StatusPill } from "../../components/ui/status-pill";
 import { Mascot } from "../../components/ui/mascot";
 import { Portal } from "../../components/ui/portal";
-import { ProviderType } from "../../lib/types";
+import { Select } from "../../components/ui/select";
+import { Provider, ProviderType } from "../../lib/types";
 import {
   Activity,
   AlertTriangle,
@@ -137,6 +138,7 @@ export default function SettingsPage() {
   const {
     providers,
     addProvider,
+    probeProvider,
     testProviderConnection,
     modelRoles,
     updateModelRoles,
@@ -156,7 +158,10 @@ export default function SettingsPage() {
   const [baseUrl, setBaseUrl] = useState("https://api.openai.com/v1");
   const [apiKey, setApiKey] = useState("");
   const [showApiKey, setShowApiKey] = useState(false);
-  const [modalPingStatus, setModalPingStatus] = useState<"idle" | "testing" | "ok">("idle");
+  const [modalPingStatus, setModalPingStatus] = useState<"idle" | "testing" | "ok" | "error">("idle");
+  const [modalPingLatency, setModalPingLatency] = useState<number | null>(null);
+  const [modalPingError, setModalPingError] = useState<string | null>(null);
+  const [probedModels, setProbedModels] = useState<Provider["models"] | undefined>(undefined);
 
   // Close Connect Provider modal on Esc
   useEffect(() => {
@@ -171,6 +176,9 @@ export default function SettingsPage() {
   const handleProviderTypeChange = (type: ProviderType) => {
     setProviderType(type);
     setModalPingStatus("idle");
+    setModalPingLatency(null);
+    setModalPingError(null);
+    setProbedModels(undefined);
     const preset = PROVIDER_ECOSYSTEMS.find((e) => e.type === type);
     if (preset) {
       setProviderName(preset.defaultName);
@@ -180,31 +188,45 @@ export default function SettingsPage() {
 
   const handlePreviewPing = async () => {
     setModalPingStatus("testing");
-    await new Promise((r) => setTimeout(r, 550));
-    setModalPingStatus("ok");
+    setModalPingError(null);
+    try {
+      const result = await probeProvider({
+        type: providerType,
+        baseUrl: baseUrl.trim(),
+        apiKey: apiKey.trim(),
+      });
+      setModalPingLatency(result.latencyMs);
+      if (result.success) {
+        setModalPingStatus("ok");
+        if (result.models.length > 0) {
+          setProbedModels(result.models);
+        }
+      } else {
+        setModalPingStatus("error");
+        setModalPingError(result.error || "Endpoint unreachable");
+      }
+    } catch (err) {
+      setModalPingStatus("error");
+      setModalPingError(err instanceof Error ? err.message : "Endpoint unreachable");
+    }
   };
 
-  const handleAddProvider = (e: React.FormEvent) => {
+  const handleAddProvider = async (e: React.FormEvent) => {
     e.preventDefault();
-    addProvider({
+    await addProvider({
       name: providerName.trim(),
       type: providerType,
       baseUrl: baseUrl.trim(),
-      apiKeyMasked: apiKey ? `••••sk-${apiKey.slice(-4)}` : "not-required",
-      status: "connected",
-      latencyMs: 110,
-      models: [
-        {
-          id: `${providerType}-default-chat`,
-          name: `${providerName.trim()} Chat`,
-          capabilities: ["chat", "judge"],
-        },
-      ],
+      apiKey: apiKey.trim(),
+      models: probedModels,
     });
     setIsAddProviderOpen(false);
     setApiKey("");
     setShowApiKey(false);
     setModalPingStatus("idle");
+    setModalPingLatency(null);
+    setModalPingError(null);
+    setProbedModels(undefined);
   };
 
   const handleTestConnection = async (id: string) => {
@@ -228,8 +250,8 @@ export default function SettingsPage() {
     setTestingAll(false);
   };
 
-  const handleRoleUpdate = (role: "chat" | "embedding" | "judge", value: string) => {
-    updateModelRoles({ [role]: value });
+  const handleRoleUpdate = async (role: "chat" | "embedding" | "judge", value: string) => {
+    await updateModelRoles({ [role]: value });
     setSavedRole(role);
     window.setTimeout(() => {
       setSavedRole((prev) => (prev === role ? null : prev));
@@ -671,20 +693,18 @@ export default function SettingsPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <select
+                  <Select
                     id="role-chat-select"
                     value={modelRoles.chat}
-                    onChange={(e) => handleRoleUpdate("chat", e.target.value)}
-                    className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink font-medium outline-none focus:border-ink transition-colors"
-                  >
-                    {allModels
+                    onChange={(val) => void handleRoleUpdate("chat", val)}
+                    options={allModels
                       .filter((m) => m.capabilities.includes("chat"))
-                      .map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.provider} · {m.modelName}
-                        </option>
-                      ))}
-                  </select>
+                      .map((m) => ({
+                        value: m.id,
+                        label: `${m.provider} · ${m.modelName}`,
+                        hint: m.contextWindow ? formatContextWindow(m.contextWindow) ?? undefined : undefined,
+                      }))}
+                  />
 
                   <div className="flex items-center justify-between text-[11px] font-mono-numbers text-faint px-1">
                     <span>
@@ -728,20 +748,18 @@ export default function SettingsPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <select
+                  <Select
                     id="role-embed-select"
                     value={modelRoles.embedding}
-                    onChange={(e) => handleRoleUpdate("embedding", e.target.value)}
-                    className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink font-medium outline-none focus:border-ink transition-colors"
-                  >
-                    {allModels
+                    onChange={(val) => void handleRoleUpdate("embedding", val)}
+                    options={allModels
                       .filter((m) => m.capabilities.includes("embedding"))
-                      .map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.provider} · {m.modelName}
-                        </option>
-                      ))}
-                  </select>
+                      .map((m) => ({
+                        value: m.id,
+                        label: `${m.provider} · ${m.modelName}`,
+                        hint: m.contextWindow ? formatContextWindow(m.contextWindow) ?? undefined : undefined,
+                      }))}
+                  />
 
                   <div className="flex items-center justify-between text-[11px] font-mono-numbers text-faint px-1">
                     <span>
@@ -781,20 +799,18 @@ export default function SettingsPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <select
+                  <Select
                     id="role-judge-select"
                     value={modelRoles.judge}
-                    onChange={(e) => handleRoleUpdate("judge", e.target.value)}
-                    className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink font-medium outline-none focus:border-ink transition-colors"
-                  >
-                    {allModels
+                    onChange={(val) => void handleRoleUpdate("judge", val)}
+                    options={allModels
                       .filter((m) => m.capabilities.includes("judge"))
-                      .map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.provider} · {m.modelName}
-                        </option>
-                      ))}
-                  </select>
+                      .map((m) => ({
+                        value: m.id,
+                        label: `${m.provider} · ${m.modelName}`,
+                        hint: m.contextWindow ? formatContextWindow(m.contextWindow) ?? undefined : undefined,
+                      }))}
+                  />
 
                   <div className="flex items-center justify-between text-[11px] font-mono-numbers text-faint px-1">
                     <span>
@@ -1028,8 +1044,16 @@ export default function SettingsPage() {
                               className="inline-flex items-center gap-1 text-pos font-medium"
                             >
                               <span className="size-1.5 rounded-full bg-pos" />
-                              Reachable · 48ms
+                              Reachable · {modalPingLatency ?? 48}ms
                             </motion.span>
+                          ) : modalPingStatus === "error" ? (
+                            <span
+                              title={modalPingError ?? "Endpoint unreachable"}
+                              className="inline-flex items-center gap-1 text-neg font-medium"
+                            >
+                              <AlertTriangle className="w-3 h-3" />
+                              Unreachable
+                            </span>
                           ) : (
                             <>
                               <Activity className="w-3 h-3" />

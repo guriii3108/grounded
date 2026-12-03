@@ -3,10 +3,12 @@
 import React, { Suspense, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useApp } from "../../../../lib/store/app-context";
+import { apiClient } from "../../../../lib/api/client";
 import { CitationChip } from "../../../../components/domain/citation-chip";
 import { ChunkView } from "../../../../components/domain/chunk-view";
 import { ConfigTags } from "../../../../components/domain/config-tags";
 import { Portal } from "../../../../components/ui/portal";
+import { Select } from "../../../../components/ui/select";
 import { ChatMessage, PipelineConfig, RetrievedChunk } from "../../../../lib/types";
 import { formatDuration } from "../../../../lib/format";
 import {
@@ -36,7 +38,7 @@ function GroundedChatContent() {
   const params = useParams();
   const router = useRouter();
   const collectionId = params.id as string;
-  const { collections, savePipelineConfig } = useApp();
+  const { collections, savePipelineConfig, backendConnected } = useApp();
 
   const collection = collections.find((c) => c.id === collectionId);
 
@@ -122,8 +124,10 @@ function GroundedChatContent() {
 
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const streamIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const idSeqRef = useRef(0);
 
   // Active selected message for sources panel
@@ -131,6 +135,47 @@ function GroundedChatContent() {
   const [selectedMessageId, setSelectedMessageId] = useState<string>(
     assistantMessages.length > 0 ? assistantMessages[assistantMessages.length - 1].id : ""
   );
+
+  // Hydrate persisted conversation when backend is connected
+  useEffect(() => {
+    if (!backendConnected) return;
+    let active = true;
+    const loadHistory = async () => {
+      try {
+        const convos = await apiClient.listConversations(collectionId);
+        if (!active) return;
+        if (convos.length > 0 && convos[0].messages.length > 0) {
+          setConversationId(convos[0].id);
+          setMessages(convos[0].messages);
+          const lastAst = [...convos[0].messages]
+            .reverse()
+            .find((m) => m.role === "assistant" && m.retrievedChunks);
+          if (lastAst) {
+            setSelectedMessageId(lastAst.id);
+            setHighlightedChunkId(lastAst.retrievedChunks?.[0]?.id ?? null);
+          }
+        } else {
+          setConversationId(null);
+          setMessages([
+            {
+              id: "msg-welcome",
+              role: "assistant",
+              content:
+                "Welcome to Grounded. Ask any question regarding the documents in this collection. Every claim in the answer is verified and cited with source chunk anchors.",
+              citations: [],
+              createdAt: new Date().toISOString(),
+            },
+          ]);
+        }
+      } catch {
+        /* keep current state on transient error */
+      }
+    };
+    void loadHistory();
+    return () => {
+      active = false;
+    };
+  }, [backendConnected, collectionId]);
 
   const activeMessage =
     messages.find((m) => m.id === selectedMessageId) ||
@@ -143,10 +188,11 @@ function GroundedChatContent() {
   useEffect(() => {
     return () => {
       if (streamIntervalRef.current) clearInterval(streamIntervalRef.current);
+      abortControllerRef.current?.abort();
     };
   }, []);
 
-  const handleSend = (overridePrompt?: string) => {
+  const handleSend = async (overridePrompt?: string) => {
     const queryText = (overridePrompt ?? input).trim();
     if (!queryText || isStreaming) return;
 
@@ -166,6 +212,98 @@ function GroundedChatContent() {
 
     const assistantMsgId = `msg-ast-${seq}`;
     setSelectedMessageId(assistantMsgId);
+
+    if (backendConnected) {
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: assistantMsgId,
+          role: "assistant",
+          content: "",
+          citations: [],
+          retrievedChunks: [],
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+
+      try {
+        await apiClient.streamChat(
+          collectionId,
+          {
+            query: queryText,
+            conversationId,
+            config: {
+              retrieval_mode: activeConfig.retrieval_mode,
+              top_k: activeConfig.top_k,
+              score_threshold: activeConfig.score_threshold,
+              chat_model: activeConfig.chat_model,
+              temperature: activeConfig.temperature,
+              system_prompt_template: activeConfig.system_prompt_template,
+            },
+          },
+          {
+            signal: controller.signal,
+            onMeta: (meta) => {
+              setConversationId(meta.conversationId);
+              setHighlightedChunkId(meta.retrievedChunks[0]?.id ?? null);
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? { ...m, retrievedChunks: meta.retrievedChunks }
+                    : m
+                )
+              );
+            },
+            onToken: (text) => {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? { ...m, content: m.content + text }
+                    : m
+                )
+              );
+            },
+            onDone: (finalMessage) => {
+              setMessages((prev) =>
+                prev.map((m) => (m.id === assistantMsgId ? finalMessage : m))
+              );
+              setSelectedMessageId(finalMessage.id);
+            },
+            onError: (detail) => {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? {
+                        ...m,
+                        content: m.content || `Error: ${detail}`,
+                        isNotFound: true,
+                      }
+                    : m
+                )
+              );
+            },
+          }
+        );
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") {
+          const message = err instanceof Error ? err.message : "Streaming request failed.";
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId
+                ? { ...m, content: m.content || `Error: ${message}`, isNotFound: true }
+                : m
+            )
+          );
+        }
+      } finally {
+        abortControllerRef.current = null;
+        setIsStreaming(false);
+      }
+      return;
+    }
 
     const isNotFoundQuery =
       queryText.toLowerCase().includes("tesla") || queryText.toLowerCase().includes("spacex");
@@ -263,6 +401,8 @@ function GroundedChatContent() {
       clearInterval(streamIntervalRef.current);
       streamIntervalRef.current = null;
     }
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     setIsStreaming(false);
   };
 
@@ -399,20 +539,22 @@ function GroundedChatContent() {
                 <label htmlFor="chat-model-select" className="block text-mute font-medium mb-1.5">
                   Chat model
                 </label>
-                <select
+                <Select
                   id="chat-model-select"
+                  mono
                   value={activeConfig.chat_model}
-                  onChange={(e) =>
-                    setActiveConfig((prev) => ({ ...prev, chat_model: e.target.value }))
+                  onChange={(val) =>
+                    setActiveConfig((prev) => ({ ...prev, chat_model: val }))
                   }
-                  className="w-full h-9 px-3 rounded-[10px] border border-hair bg-sunk/60 text-xs text-ink font-mono-numbers outline-none focus:border-ink"
-                >
-                  <option value="openai/gpt-4o">OpenAI · GPT-4o (Omni)</option>
-                  <option value="openai/gpt-4o-mini">OpenAI · GPT-4o Mini</option>
-                  <option value="anthropic/claude-3-7-sonnet">Anthropic · Claude 3.7 Sonnet</option>
-                  <option value="anthropic/claude-3-5-haiku">Anthropic · Claude 3.5 Haiku</option>
-                  <option value="ollama/llama3.3:70b">Ollama · Llama 3.3 (70B)</option>
-                </select>
+                  options={[
+                    { value: "openai/gpt-4o", label: "OpenAI · GPT-4o (Omni)" },
+                    { value: "openai/gpt-4o-mini", label: "OpenAI · GPT-4o Mini" },
+                    { value: "anthropic/claude-3-7-sonnet", label: "Anthropic · Claude 3.7 Sonnet" },
+                    { value: "anthropic/claude-3-5-haiku", label: "Anthropic · Claude 3.5 Haiku" },
+                    { value: "ollama/llama3.3:70b", label: "Ollama · Llama 3.3 (70B)" },
+                  ]}
+                  className="h-9 rounded-[10px]"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -420,21 +562,22 @@ function GroundedChatContent() {
                   <label htmlFor="retrieval-mode-select" className="block text-mute font-medium mb-1.5">
                     Retrieval mode
                   </label>
-                  <select
+                  <Select
                     id="retrieval-mode-select"
                     value={activeConfig.retrieval_mode}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setActiveConfig((prev) => ({
                         ...prev,
-                        retrieval_mode: e.target.value as PipelineConfig["retrieval_mode"],
+                        retrieval_mode: val as PipelineConfig["retrieval_mode"],
                       }))
                     }
-                    className="w-full h-9 px-3 rounded-[10px] border border-hair bg-sunk/60 text-xs text-ink outline-none focus:border-ink"
-                  >
-                    <option value="hybrid">Hybrid (RRF)</option>
-                    <option value="vector">Vector only</option>
-                    <option value="keyword">Keyword (tsvector)</option>
-                  </select>
+                    options={[
+                      { value: "hybrid", label: "Hybrid (RRF)" },
+                      { value: "vector", label: "Vector only" },
+                      { value: "keyword", label: "Keyword (tsvector)" },
+                    ]}
+                    className="h-9 rounded-[10px]"
+                  />
                 </div>
 
                 <div>
@@ -464,8 +607,8 @@ function GroundedChatContent() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => {
-                    savePipelineConfig({
+                  onClick={async () => {
+                    await savePipelineConfig({
                       ...activeConfig,
                       name: `Config ${activeConfig.chat_model.split("/")[1]}-${activeConfig.retrieval_mode}-k${activeConfig.top_k}`,
                     });

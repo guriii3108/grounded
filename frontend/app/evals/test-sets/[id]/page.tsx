@@ -22,13 +22,14 @@ function TestSetDetailContent() {
   const router = useRouter();
   const reduceMotion = useReducedMotion();
   const testSetId = params.id as string;
-  const { testSets, addTestCase, deleteTestCase } = useApp();
+  const { testSets, addTestCase, deleteTestCase, generateTestCases } = useApp();
 
   const testSet = testSets.find((ts) => ts.id === testSetId);
 
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isGenerateOpen, setIsGenerateOpen] = useState(false);
   const [isReviewOpen, setIsReviewOpen] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
   const [generateCount, setGenerateCount] = useState("5");
   const [generateModel, setGenerateModel] = useState("openai/gpt-4o");
 
@@ -40,7 +41,7 @@ function TestSetDetailContent() {
   const [snippet, setSnippet] = useState("");
 
   // Generated candidate review state
-  const [generatedCandidates] = useState<TestCase[]>([
+  const [generatedCandidates, setGeneratedCandidates] = useState<TestCase[]>([
     {
       id: "cand-1",
       question: "What were Microsoft's total commercial cloud revenues for Q4?",
@@ -80,10 +81,10 @@ function TestSetDetailContent() {
     );
   }
 
-  const handleCreateCase = (e: React.FormEvent) => {
+  const handleCreateCase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!question.trim()) return;
-    addTestCase(testSet.id, {
+    await addTestCase(testSet.id, {
       question: question.trim(),
       expectedAnswer: expectedAnswer.trim(),
       docName,
@@ -97,10 +98,26 @@ function TestSetDetailContent() {
     setSnippet("");
   };
 
-  const commitCandidates = () => {
-    generatedCandidates.forEach((c) => {
-      addTestCase(testSet.id, c);
-    });
+  const handleGeneratePreview = async () => {
+    setIsGenerating(true);
+    try {
+      const candidates = await generateTestCases(testSet.id, {
+        count: parseInt(generateCount, 10) || 5,
+        model: generateModel,
+        commit: false,
+      });
+      setGeneratedCandidates(candidates);
+      setIsGenerateOpen(false);
+      setIsReviewOpen(true);
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const commitCandidates = async () => {
+    for (const c of generatedCandidates) {
+      await addTestCase(testSet.id, c);
+    }
     setIsReviewOpen(false);
   };
 
@@ -399,13 +416,11 @@ function TestSetDetailContent() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsGenerateOpen(false);
-                    setIsReviewOpen(true);
-                  }}
-                  className="inline-flex h-9 items-center px-5 rounded-full bg-ink text-paper font-medium cursor-pointer hover:opacity-90 transition-opacity"
+                  disabled={isGenerating}
+                  onClick={() => void handleGeneratePreview()}
+                  className="inline-flex h-9 items-center px-5 rounded-full bg-ink text-paper font-medium cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-50"
                 >
-                  Generate & review
+                  {isGenerating ? "Generating…" : "Generate & review"}
                 </button>
               </div>
             </div>

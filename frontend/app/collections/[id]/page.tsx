@@ -107,8 +107,8 @@ function CollectionDetailContent() {
     }
   };
 
-  const handleDeleteCollection = () => {
-    deleteCollection(collection.id);
+  const handleDeleteCollection = async () => {
+    await deleteCollection(collection.id);
     setDeleteConfirmOpen(false);
     router.push("/collections");
   };

@@ -5,7 +5,13 @@ import { createPortal } from "react-dom";
 
 const emptySubscribe = () => () => {};
 
-export function Portal({ children }: { children: React.ReactNode }) {
+export function Portal({
+  children,
+  container,
+}: {
+  children: React.ReactNode;
+  container?: Element | null;
+}) {
   const isClient = useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -13,5 +19,5 @@ export function Portal({ children }: { children: React.ReactNode }) {
   );
 
   if (!isClient) return null;
-  return createPortal(children, document.body);
+  return createPortal(children, container ?? document.body);
 }
