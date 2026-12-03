@@ -2,6 +2,7 @@
 
 import React, { useState, Suspense } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { motion, useReducedMotion } from "framer-motion";
 import { useApp } from "../../../../lib/store/app-context";
 import { Portal } from "../../../../components/ui/portal";
 import { TestCase } from "../../../../lib/types";
@@ -18,6 +19,7 @@ import {
 function TestSetDetailContent() {
   const params = useParams();
   const router = useRouter();
+  const reduceMotion = useReducedMotion();
   const testSetId = params.id as string;
   const { testSets, addTestCase, deleteTestCase } = useApp();
 
@@ -58,8 +60,19 @@ function TestSetDetailContent() {
 
   if (!testSet) {
     return (
-      <div className="p-8 text-center text-xs text-[var(--muted)]">
-        Test set not found.
+      <div className="pt-20 px-6 text-center max-w-md mx-auto">
+        <p className="font-serif-display text-3xl text-ink">Test set not found</p>
+        <p className="text-xs text-mute mt-2">
+          This ground-truth benchmark suite does not exist or may have been removed.
+        </p>
+        <button
+          type="button"
+          onClick={() => router.push("/evals")}
+          className="mt-6 inline-flex h-10 items-center gap-2 px-5 rounded-full border border-hair-strong bg-card hover:bg-sunk text-xs font-medium text-ink transition-colors cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Back to evaluations</span>
+        </button>
       </div>
     );
   }
@@ -89,88 +102,101 @@ function TestSetDetailContent() {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--line)]">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => router.push("/evals")}
-              className="p-1 rounded text-[var(--subtle)] hover:text-[var(--ink)] cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <h1 className="text-xl font-bold tracking-tight text-[var(--ink)]">
+    <div className="pt-8 pb-20 px-5 sm:px-10 max-w-6xl mx-auto space-y-8">
+      {/* ── Editorial Header ─────────────────────────────────────── */}
+      <motion.header
+        initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.18, ease: "easeOut" }}
+        className="space-y-4 pb-6 border-b border-hair"
+      >
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => router.push("/evals")}
+            className="inline-flex items-center gap-1.5 text-xs text-mute hover:text-ink transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Evaluations</span>
+          </button>
+          <span className="text-faint">/</span>
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono-numbers uppercase bg-sunk text-mute border border-hair">
+            {testSet.source}
+          </span>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-5">
+          <div>
+            <h1 className="font-serif-display text-4xl sm:text-5xl font-normal tracking-[-0.025em] text-ink leading-[1.02]">
               {testSet.name}
             </h1>
-            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-medium uppercase bg-[var(--surface-2)] text-[var(--subtle)] border border-[var(--line)]">
-              {testSet.source}
-            </span>
+            <p className="text-sm text-mute mt-3 leading-relaxed">
+              Collection: <strong className="font-medium text-ink">{testSet.collectionName}</strong>{" "}
+              <span className="text-faint">·</span>{" "}
+              <span className="font-mono-numbers">{testSet.cases.length}</span> ground-truth test cases
+            </p>
           </div>
-          <p className="text-xs text-[var(--muted)] mt-1">
-            Collection: {testSet.collectionName} • {testSet.cases.length} Ground-Truth Test Cases
-          </p>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsGenerateOpen(true)}
+              className="inline-flex h-10 items-center gap-2 px-4 rounded-full border border-hair-strong bg-card hover:bg-sunk text-xs font-medium text-ink transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-mute" />
+              <span>Generate cases</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsAddOpen(true)}
+              className="inline-flex h-10 items-center gap-2 px-5 rounded-full bg-ink text-paper text-xs font-medium transition-opacity hover:opacity-90 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add test case</span>
+            </button>
+          </div>
         </div>
+      </motion.header>
 
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setIsGenerateOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] hover:bg-[var(--surface-2)] text-xs font-semibold text-[var(--ink)] shadow-xs transition-colors cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
-            <span>Generate Cases</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsAddOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Test Case</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Cases Table */}
-      <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] overflow-hidden">
+      {/* ── Cases Table ──────────────────────────────────────────── */}
+      <section className="rounded-[22px] border border-hair bg-card shadow-soft overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[var(--surface-2)] border-b border-[var(--line)] text-[var(--subtle)] font-medium">
-              <tr>
-                <th className="py-2.5 px-4 font-semibold w-72">Question</th>
-                <th className="py-2.5 px-4 font-semibold">Expected Answer</th>
-                <th className="py-2.5 px-4 font-semibold w-48">Source Document</th>
-                <th className="py-2.5 px-4 font-semibold text-center w-20">Page</th>
-                <th className="py-2.5 px-4 text-right w-16">Action</th>
+            <thead className="bg-sunk/45 border-b border-hair text-[11px] font-medium text-mute">
+              <tr className="h-10">
+                <th className="py-2.5 px-6 font-medium w-80">Question</th>
+                <th className="py-2.5 px-4 font-medium">Expected answer</th>
+                <th className="py-2.5 px-4 font-medium w-52">Source document</th>
+                <th className="py-2.5 px-4 font-medium text-center w-20">Page</th>
+                <th className="py-2.5 px-6 text-right font-medium w-20">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--line)]">
+            <tbody className="divide-y divide-hair">
               {testSet.cases.map((c) => (
-                <tr key={c.id} className="hover:bg-[var(--surface-2)]/70 transition-colors">
-                  <td className="py-3 px-4 font-medium text-[var(--ink)]">
+                <tr key={c.id} className="hover:bg-sunk/40 transition-colors">
+                  <td className="py-4 px-6 font-medium text-[13px] text-ink">
                     <p className="line-clamp-2 leading-relaxed">{c.question}</p>
                   </td>
-                  <td className="py-3 px-4 text-[var(--muted)]">
+                  <td className="py-4 px-4 text-mute">
                     <p className="line-clamp-2 leading-relaxed">{c.expectedAnswer}</p>
                   </td>
-                  <td className="py-3 px-4 font-mono text-[11px] text-[var(--ink)]">
+                  <td className="py-4 px-4 font-mono-numbers text-[11px] text-ink">
                     <div className="flex items-center gap-1.5 truncate max-w-xs">
-                      <FileText className="w-3.5 h-3.5 text-[var(--subtle)] shrink-0" />
+                      <FileText className="w-3.5 h-3.5 text-faint shrink-0" />
                       <span className="truncate">{c.docName}</span>
                     </div>
                   </td>
-                  <td className="py-3 px-4 text-center font-mono text-[var(--subtle)] tabular-nums">
+                  <td className="py-4 px-4 text-center font-mono-numbers text-faint tabular-nums">
                     p. {c.page}
                   </td>
-                  <td className="py-3 px-4 text-right">
+                  <td className="py-4 px-6 text-right">
                     <button
                       type="button"
                       onClick={() => deleteTestCase(testSet.id, c.id)}
-                      className="p-1 rounded text-[var(--subtle)] hover:text-[var(--negative)] transition-colors cursor-pointer"
-                      title="Delete Test Case"
+                      className="grid size-8 ml-auto place-items-center rounded-full text-faint hover:text-neg hover:bg-sunk transition-colors cursor-pointer"
+                      title="Delete test case"
+                      aria-label={`Delete test case: ${c.question}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -180,112 +206,118 @@ function TestSetDetailContent() {
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
       {/* Add Test Case Modal */}
       {isAddOpen && (
         <Portal>
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
             <div className="fixed inset-0 bg-black/20 dark:bg-black/55 backdrop-blur-[3px]" onClick={() => setIsAddOpen(false)} />
-            <div className="relative w-full max-w-lg rounded-[24px] bg-card border border-hair-strong shadow-lift p-6 z-10 text-xs space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-[var(--line)]">
-              <span className="font-semibold text-sm text-[var(--ink)]">
-                Add Benchmark Test Case
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsAddOpen(false)}
-                className="p-1 rounded text-[var(--subtle)] hover:text-[var(--ink)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateCase} className="space-y-3.5">
-              <div>
-                <label className="block font-medium text-[var(--ink)] mb-1">
-                  Question
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. What were Apple's Services net sales in 2025?"
-                  value={question}
-                  onChange={(e) => setQuestion(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-[var(--line)] bg-[var(--bg)] text-xs text-[var(--ink)]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-medium text-[var(--ink)] mb-1">
-                  Expected Answer (Ground Truth)
-                </label>
-                <textarea
-                  rows={2}
-                  required
-                  placeholder="The factual target answer that evaluates correctness..."
-                  value={expectedAnswer}
-                  onChange={(e) => setExpectedAnswer(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-[var(--line)] bg-[var(--bg)] text-xs text-[var(--ink)] resize-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <div className="col-span-2">
-                  <label className="block font-medium text-[var(--ink)] mb-1">
-                    Source Document
-                  </label>
-                  <input
-                    type="text"
-                    value={docName}
-                    onChange={(e) => setDocName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-[var(--line)] bg-[var(--bg)] text-xs text-[var(--ink)]"
-                  />
-                </div>
+            <div className="relative w-full max-w-lg rounded-[24px] bg-card border border-hair-strong shadow-lift p-6 sm:p-7 z-10 text-xs space-y-5">
+              <div className="flex items-start justify-between gap-4 pb-4 border-b border-hair">
                 <div>
-                  <label className="block font-medium text-[var(--ink)] mb-1">
-                    Page
-                  </label>
-                  <input
-                    type="number"
-                    value={page}
-                    onChange={(e) => setPage(parseInt(e.target.value, 10))}
-                    className="w-full px-3 py-2 rounded-lg border border-[var(--line)] bg-[var(--bg)] text-xs text-[var(--ink)] font-mono"
-                  />
+                  <h2 className="font-serif-display text-2xl font-normal text-ink leading-tight">
+                    Add test case
+                  </h2>
+                  <p className="text-xs text-mute mt-0.5">
+                    Define a ground-truth question and supporting anchor.
+                  </p>
                 </div>
-              </div>
-
-              <div>
-                <label className="block font-medium text-[var(--ink)] mb-1">
-                  Source Chunk Snippet
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Exact supporting passage text..."
-                  value={snippet}
-                  onChange={(e) => setSnippet(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-[var(--line)] bg-[var(--bg)] text-xs text-[var(--ink)] resize-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--line)]">
                 <button
                   type="button"
                   onClick={() => setIsAddOpen(false)}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink)]"
+                  aria-label="Close modal"
+                  className="grid size-8 place-items-center rounded-full text-faint hover:bg-sunk hover:text-ink transition-colors cursor-pointer"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 rounded-lg bg-[var(--accent)] text-white font-medium"
-                >
-                  Add Case
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-            </form>
+
+              <form onSubmit={handleCreateCase} className="space-y-4">
+                <div>
+                  <label className="block font-medium text-ink mb-1.5">
+                    Question
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. What were Apple's Services net sales in 2025?"
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                    className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink placeholder:text-faint outline-none focus:border-ink transition-colors"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-medium text-ink mb-1.5">
+                    Expected answer (ground truth)
+                  </label>
+                  <textarea
+                    rows={2}
+                    required
+                    placeholder="The factual target answer that evaluates correctness…"
+                    value={expectedAnswer}
+                    onChange={(e) => setExpectedAnswer(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink placeholder:text-faint outline-none focus:border-ink resize-none transition-colors"
+                  />
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="col-span-2">
+                    <label className="block font-medium text-ink mb-1.5">
+                      Source document
+                    </label>
+                    <input
+                      type="text"
+                      value={docName}
+                      onChange={(e) => setDocName(e.target.value)}
+                      className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink font-mono-numbers outline-none focus:border-ink transition-colors"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-ink mb-1.5">
+                      Page
+                    </label>
+                    <input
+                      type="number"
+                      value={page}
+                      onChange={(e) => setPage(parseInt(e.target.value, 10))}
+                      className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink font-mono-numbers outline-none focus:border-ink transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-medium text-ink mb-1.5">
+                    Source chunk snippet
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="Exact supporting passage text…"
+                    value={snippet}
+                    onChange={(e) => setSnippet(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink placeholder:text-faint outline-none focus:border-ink resize-none transition-colors"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-hair">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddOpen(false)}
+                    className="inline-flex h-9 items-center px-4 rounded-full border border-hair-strong bg-card hover:bg-sunk text-ink font-medium cursor-pointer transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="inline-flex h-9 items-center px-5 rounded-full bg-ink text-paper font-medium cursor-pointer hover:opacity-90 transition-opacity"
+                  >
+                    Add case
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
         </Portal>
       )}
 
@@ -294,71 +326,76 @@ function TestSetDetailContent() {
         <Portal>
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
             <div className="fixed inset-0 bg-black/20 dark:bg-black/55 backdrop-blur-[3px]" onClick={() => setIsGenerateOpen(false)} />
-            <div className="relative w-full max-w-md rounded-[24px] bg-card border border-hair-strong shadow-lift p-6 z-10 text-xs space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-[var(--line)]">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[var(--accent)]" />
-                <span className="font-semibold text-sm text-[var(--ink)]">
-                  Synthetic QA Generation
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsGenerateOpen(false)}
-                className="p-1 rounded text-[var(--subtle)] hover:text-[var(--ink)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-[var(--muted)] leading-relaxed">
-              Samples chunks from this collection and uses an LLM to generate paired ground-truth questions and answers with source anchors.
-            </p>
-
-            <div className="space-y-3">
-              <div>
-                <label className="block font-medium text-[var(--ink)] mb-1">
-                  Number of Test Pairs
-                </label>
-                <select className="w-full px-3 py-2 rounded-lg border border-[var(--line)] bg-[var(--bg)] text-xs text-[var(--ink)]">
-                  <option value="5">5 Synthetic Questions</option>
-                  <option value="10">10 Synthetic Questions</option>
-                  <option value="20">20 Synthetic Questions</option>
-                </select>
+            <div className="relative w-full max-w-md rounded-[24px] bg-card border border-hair-strong shadow-lift p-6 sm:p-7 z-10 text-xs space-y-5">
+              <div className="flex items-start justify-between gap-4 pb-4 border-b border-hair">
+                <div className="flex items-center gap-3">
+                  <span className="grid size-9 place-items-center rounded-[11px] bg-ink text-paper">
+                    <Sparkles className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <h2 className="font-serif-display text-2xl font-normal text-ink leading-tight">
+                      Synthetic QA generation
+                    </h2>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsGenerateOpen(false)}
+                  aria-label="Close modal"
+                  className="grid size-8 place-items-center rounded-full text-faint hover:bg-sunk hover:text-ink transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
-              <div>
-                <label className="block font-medium text-[var(--ink)] mb-1">
-                  Generation Model
-                </label>
-                <select className="w-full px-3 py-2 rounded-lg border border-[var(--line)] bg-[var(--bg)] text-xs text-[var(--ink)]">
-                  <option value="openai/gpt-4o">OpenAI · GPT-4o</option>
-                  <option value="anthropic/claude-3-7-sonnet">Anthropic · Claude 3.7 Sonnet</option>
-                </select>
-              </div>
-            </div>
+              <p className="text-mute leading-relaxed">
+                Samples chunks from this collection and uses an LLM to generate paired ground-truth questions and answers with source anchors.
+              </p>
 
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--line)]">
-              <button
-                type="button"
-                onClick={() => setIsGenerateOpen(false)}
-                className="px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink)]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsGenerateOpen(false);
-                  setIsReviewOpen(true);
-                }}
-                className="px-4 py-1.5 rounded-lg bg-[var(--accent)] text-white font-semibold"
-              >
-                Generate & Review
-              </button>
+              <div className="space-y-4">
+                <div>
+                  <label className="block font-medium text-ink mb-1.5">
+                    Number of test pairs
+                  </label>
+                  <select className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink outline-none focus:border-ink transition-colors">
+                    <option value="5">5 Synthetic Questions</option>
+                    <option value="10">10 Synthetic Questions</option>
+                    <option value="20">20 Synthetic Questions</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-medium text-ink mb-1.5">
+                    Generation model
+                  </label>
+                  <select className="w-full h-10 px-3.5 rounded-[12px] border border-hair bg-sunk/60 text-xs text-ink font-mono-numbers outline-none focus:border-ink transition-colors">
+                    <option value="openai/gpt-4o">OpenAI · GPT-4o</option>
+                    <option value="anthropic/claude-3-7-sonnet">Anthropic · Claude 3.7 Sonnet</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-hair">
+                <button
+                  type="button"
+                  onClick={() => setIsGenerateOpen(false)}
+                  className="inline-flex h-9 items-center px-4 rounded-full border border-hair-strong bg-card hover:bg-sunk text-ink font-medium cursor-pointer transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsGenerateOpen(false);
+                    setIsReviewOpen(true);
+                  }}
+                  className="inline-flex h-9 items-center px-5 rounded-full bg-ink text-paper font-medium cursor-pointer hover:opacity-90 transition-opacity"
+                >
+                  Generate & review
+                </button>
+              </div>
             </div>
           </div>
-        </div>
         </Portal>
       )}
 
@@ -367,67 +404,69 @@ function TestSetDetailContent() {
         <Portal>
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
             <div className="fixed inset-0 bg-black/20 dark:bg-black/55 backdrop-blur-[3px]" onClick={() => setIsReviewOpen(false)} />
-            <div className="relative w-full max-w-2xl rounded-[24px] bg-card border border-hair-strong shadow-lift p-6 z-10 text-xs space-y-4 max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between pb-2 border-b border-[var(--line)] shrink-0">
-              <span className="font-semibold text-sm text-[var(--ink)]">
-                Review Generated Test Cases
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsReviewOpen(false)}
-                className="p-1 rounded text-[var(--subtle)] hover:text-[var(--ink)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-[var(--muted)] shrink-0">
-              Review candidates before committing them into the gold benchmark dataset.
-            </p>
-
-            <div className="flex-1 overflow-y-auto space-y-3">
-              {generatedCandidates.map((cand, i) => (
-                <div
-                  key={cand.id}
-                  className="p-3.5 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] space-y-2"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-[var(--ink)]">
-                      Candidate #{i + 1}
-                    </span>
-                    <span className="font-mono text-[10px] text-[var(--subtle)]">
-                      {cand.docName} (p. {cand.page})
-                    </span>
-                  </div>
-                  <p className="font-medium text-xs text-[var(--ink)]">
-                    Q: {cand.question}
-                  </p>
-                  <p className="text-[var(--muted)] text-[11px]">
-                    Expected: {cand.expectedAnswer}
+            <div className="relative w-full max-w-2xl rounded-[24px] bg-card border border-hair-strong shadow-lift p-6 sm:p-7 z-10 text-xs space-y-4 max-h-[85vh] flex flex-col">
+              <div className="flex items-start justify-between gap-4 pb-4 border-b border-hair shrink-0">
+                <div>
+                  <h2 className="font-serif-display text-2xl font-normal text-ink leading-tight">
+                    Review generated cases
+                  </h2>
+                  <p className="text-xs text-mute mt-0.5">
+                    Review candidates before committing them into the gold benchmark dataset.
                   </p>
                 </div>
-              ))}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setIsReviewOpen(false)}
+                  aria-label="Close modal"
+                  className="grid size-8 place-items-center rounded-full text-faint hover:bg-sunk hover:text-ink transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--line)] shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsReviewOpen(false)}
-                className="px-3 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink)]"
-              >
-                Discard
-              </button>
-              <button
-                type="button"
-                onClick={commitCandidates}
-                className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[var(--positive)] text-white font-semibold"
-              >
-                <Check className="w-4 h-4" />
-                <span>Accept & Add {generatedCandidates.length} Cases</span>
-              </button>
+              <div className="flex-1 overflow-y-auto space-y-3">
+                {generatedCandidates.map((cand, i) => (
+                  <div
+                    key={cand.id}
+                    className="p-4 rounded-[16px] border border-hair bg-sunk/60 space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-ink">
+                        Candidate #{i + 1}
+                      </span>
+                      <span className="font-mono-numbers text-[11px] text-faint">
+                        {cand.docName} (p. {cand.page})
+                      </span>
+                    </div>
+                    <p className="font-medium text-xs text-ink">
+                      Q: {cand.question}
+                    </p>
+                    <p className="text-mute text-xs leading-relaxed">
+                      Expected: {cand.expectedAnswer}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-hair shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsReviewOpen(false)}
+                  className="inline-flex h-9 items-center px-4 rounded-full border border-hair-strong bg-card hover:bg-sunk text-ink font-medium cursor-pointer transition-colors"
+                >
+                  Discard
+                </button>
+                <button
+                  type="button"
+                  onClick={commitCandidates}
+                  className="inline-flex h-9 items-center gap-1.5 px-5 rounded-full bg-ink text-paper font-medium cursor-pointer hover:opacity-90 transition-opacity"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Accept & add {generatedCandidates.length} cases</span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
         </Portal>
       )}
     </div>
@@ -436,7 +475,7 @@ function TestSetDetailContent() {
 
 export default function TestSetDetailPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-xs text-[var(--muted)]">Loading test set...</div>}>
+    <Suspense fallback={<div className="p-8 text-xs text-mute">Loading test set…</div>}>
       <TestSetDetailContent />
     </Suspense>
   );
